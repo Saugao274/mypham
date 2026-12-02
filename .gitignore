@@ -4,3 +4,6 @@ node_modules/
 .env
 *.log
 .DS_Store
+
+# Ghi chu ke hoach/journal cua phien lam viec, khong thuoc ma nguon
+plans/

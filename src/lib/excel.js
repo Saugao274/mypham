@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { CATEGORIES, CATEGORY_MAP, matchSheetToCategory } from './categories.js';
-import { getEffectiveSlBan } from './giftHelper.js';
+import { computeProductTotals } from './productMath.js';
+import { entriesToDienGiai } from './dienGiaiEntries.js';
 
 // ============ IMPORT ============
 
@@ -159,14 +160,23 @@ const PRODUCT_HEADERS_NO_LOAI = [
 ];
 
 function computeRow(p) {
-  const effectiveSlBan = getEffectiveSlBan(p);
-  const tongVon = round2((p.sl || 0) * (p.giaMua || 0));
-  const vonCon = round2((p.slCon || 0) * (p.giaMua || 0));
-  const tongBan = round2(effectiveSlBan * (p.giaBan || 0));
-  const tongChi = round2((p.slChi || 0) * (p.giaMua || 0));
-  const tongLai = round2(tongBan - (p.slBan || 0) * (p.giaMua || 0) - (p.giamCuoc || 0));
-  return { tongVon, vonCon, tongBan, tongLai, tongChi };
+  // Không tự tính: dùng chung nguồn công thức với bảng sản phẩm / API / model.
+  return computeProductTotals(p);
 }
+
+/**
+ * Cột Diễn giải khi export.
+ * Có `entries` → sinh từ entries (nguồn sự thật mới).
+ * Không có → giữ nguyên `dienGiai` cũ.
+ * Ghi chú (`note`) KHÔNG xuất ra — đây là ghi chú nội bộ.
+ */
+function dienGiaiForExport(p) {
+  if (Array.isArray(p.entries) && p.entries.length > 0) {
+    return entriesToDienGiai(p.entries);
+  }
+  return p.dienGiai || '';
+}
+
 function round2(n) { return Math.round(n * 100) / 100; }
 
 export function buildWorkbook({ label, productsByCat, debts }) {
@@ -186,14 +196,14 @@ export function buildWorkbook({ label, productsByCat, debts }) {
           tt, p.ten, p.loaiHang || '',
           p.sl || 0, p.giaMua || 0, c.tongVon, p.slCon || 0, c.vonCon,
           p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slChi || 0, c.tongChi,
-          p.date || '', p.dienGiai || '', p.giamCuoc || 0, p.nhap || '',
+          p.date || '', dienGiaiForExport(p), p.giamCuoc || 0, p.nhap || '',
         ]);
       } else {
         data.push([
           tt, p.ten,
           p.sl || 0, p.giaMua || 0, c.tongVon, p.slCon || 0, c.vonCon,
           p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slChi || 0, c.tongChi,
-          p.date || '', p.dienGiai || '', p.giamCuoc || 0, p.nhap || '',
+          p.date || '', dienGiaiForExport(p), p.giamCuoc || 0, p.nhap || '',
         ]);
       }
     }

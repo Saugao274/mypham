@@ -1,4 +1,5 @@
 import './globals.css';
+import ToastProvider from '@/components/ui/ToastProvider';
 
 export const metadata = {
   title: 'Quản lý mỹ phẩm',
@@ -11,7 +12,12 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="vi">
-      <body>{children}</body>
+      <body>
+        <a href="#main" className="skip-link">
+          Bỏ qua menu, tới nội dung chính
+        </a>
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }

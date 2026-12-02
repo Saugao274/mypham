@@ -2,14 +2,35 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Product from '@/models/Product';
 import { logActivity } from '@/lib/activityLogger';
+import { sanitizeEntries, entriesToDienGiai } from '@/lib/dienGiaiEntries';
+import { attachCustomerIds } from '@/lib/attachCustomerIds';
 
 export async function PATCH(req, { params }) {
   await connectDB();
   const body = await req.json();
   const allowed = ['ten', 'loaiHang', 'sl', 'giaMua', 'giaBan', 'slCon', 'slBan', 'slChi',
-                   'giamCuoc', 'date', 'baoDongMonths', 'dienGiai', 'nhap', 'categoryKey', 'order'];
+                   'giamCuoc', 'date', 'baoDongMonths', 'dienGiai', 'nhap', 'categoryKey', 'order',
+                   'entries', 'note'];
   const $set = {};
   for (const k of allowed) if (k in body) $set[k] = body[k];
+
+  // Kiểm tra entries trước khi ghi — không tin số từ client.
+  if ('entries' in body) {
+    const v = sanitizeEntries(body.entries);
+    if (!v.ok) {
+      return NextResponse.json(
+        { error: `entries không hợp lệ${v.index !== undefined ? ` ở dòng ${v.index + 1}` : ''}: ${v.error}` },
+        { status: 400 }
+      );
+    }
+    $set.entries = v.value || [];
+
+    // Tạo/khách khớp cho mọi tên đã gõ — để "khách mới" trong UI là sự thật.
+    $set.entries = await attachCustomerIds($set.entries);
+
+    // entries là nguồn; dienGiai là bản hiển thị sinh ra từ nó.
+    $set.dienGiai = entriesToDienGiai($set.entries);
+  }
   
   const old = await Product.findById(params.id);
   if (!old) return NextResponse.json({ error: 'Không tìm thấy' }, { status: 404 });

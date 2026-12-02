@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
 import DebtTable from '@/components/DebtTable';
+import EmptyState from '@/components/ui/EmptyState';
 
 export default function DebtsPage() {
   const { monthId, months, reload } = useCurrentMonth();
@@ -22,10 +23,21 @@ export default function DebtsPage() {
   useEffect(() => { loadDebts(); }, [monthId]);
 
   if (!months.length) {
-    return <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-      <div className="text-lg font-semibold mb-1">Chưa có tháng nào</div>
-      <p className="text-sm text-slate-500">Tạo tháng ở mục <a href="/dashboard/manage" className="text-brand-600 hover:underline">Tháng / Nhập / Xuất</a>.</p>
-    </div>;
+    return (
+      <EmptyState
+        icon="📭"
+        title="Chưa có tháng nào"
+        description={
+          <>
+            Tạo tháng ở mục{' '}
+            <a href="/dashboard/manage" className="text-brand-700 font-medium hover:underline">
+              Tháng &amp; dữ liệu
+            </a>
+            .
+          </>
+        }
+      />
+    );
   }
   return <DebtTable monthId={monthId} debts={debts} loading={loading} onChanged={loadDebts} />;
 }

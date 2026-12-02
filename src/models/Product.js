@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { getEffectiveSlBan } from '@/lib/giftHelper';
+import { computeProductTotals } from '@/lib/productMath';
 
 // Bám sát các cột trong sheet gốc:
 // TT | TÊN SP | Loại hàng | Sl | Giá mua | Tổng vốn | SL còn | Vốn còn |
@@ -27,44 +27,53 @@ const ProductSchema = new mongoose.Schema(
 
     date: { type: String, default: '' },    // Giữ dạng chuỗi vì gốc có "3/26", "9/26"
     baoDongMonths: { type: Number, default: 6 }, // Số tháng cảnh báo hết hạn
+    // Bản hiển thị của `entries`. Dữ liệu mới: chỉ đọc, sinh từ entries.
+    // Dữ liệu cũ: nguồn duy nhất (fallback khi entries rỗng).
     dienGiai: { type: String, default: '' },
     nhap: { type: String, default: '' },
+    // Văn xuôi tự do — chỗ sống của chữ người dùng từng gõ vào Diễn giải
+    note: { type: String, default: '' },
+
+    // Ghi có cấu trúc: ai · bao nhiêu · để làm gì. Xem src/lib/purposes.js
+    entries: {
+      type: [
+        new mongoose.Schema(
+          {
+            customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', default: null },
+            rawName: { type: String, default: '' },
+            qty: { type: Number, default: 0 },
+            purpose: { type: String, default: 'ban' },
+            discount: { type: Number, default: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );
 
 ProductSchema.index({ monthId: 1, categoryKey: 1, order: 1 });
 
-// Virtual computed fields
+// Virtual computed fields — gọi lại nguồn công thức duy nhất, không tự tính.
 ProductSchema.virtual('tongVon').get(function () {
-  return round2((this.sl || 0) * (this.giaMua || 0));
+  return computeProductTotals(this).tongVon;
 });
 ProductSchema.virtual('vonCon').get(function () {
-  return round2((this.slCon || 0) * (this.giaMua || 0));
+  return computeProductTotals(this).vonCon;
 });
 ProductSchema.virtual('tongBan').get(function () {
-  // Trừ SL tặng ra khỏi doanh thu
-  const effectiveSlBan = getEffectiveSlBan(this);
-  return round2(effectiveSlBan * (this.giaBan || 0));
+  return computeProductTotals(this).tongBan;
 });
 ProductSchema.virtual('tongChi').get(function () {
-  return round2((this.slChi || 0) * (this.giaMua || 0));
+  return computeProductTotals(this).tongChi;
 });
 ProductSchema.virtual('tongLai').get(function () {
-  // Doanh thu chỉ tính SL bán thực (trừ tặng)
-  const effectiveSlBan = getEffectiveSlBan(this);
-  const doanhThu = effectiveSlBan * (this.giaBan || 0);
-  // Chi phí vẫn tính hết slBan (vì hàng tặng vẫn mất vốn)
-  const goc = (this.slBan || 0) * (this.giaMua || 0);
-  return round2(doanhThu - goc - (this.giamCuoc || 0));
+  return computeProductTotals(this).tongLai;
 });
 
 ProductSchema.set('toJSON', { virtuals: true });
 ProductSchema.set('toObject', { virtuals: true });
-
-function round2(n) {
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100) / 100;
-}
 
 export default mongoose.models.Product || mongoose.model('Product', ProductSchema);

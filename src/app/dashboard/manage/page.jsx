@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 export default function ManagePage() {
   const { monthId, months, setMonthId, reload } = useCurrentMonth();
@@ -37,6 +38,7 @@ function MonthManager({ months, onChange, onSelect, activeId }) {
   const [carryFromId, setCarryFromId] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
 
   useEffect(() => {
     if (!carryFromId && months.length) setCarryFromId(months[0]._id);
@@ -60,7 +62,13 @@ function MonthManager({ months, onChange, onSelect, activeId }) {
   }
 
   async function delMonth(id, label) {
-    if (!confirm(`Xoá ${label}? Toàn bộ sản phẩm và nợ của tháng này sẽ bị xoá vĩnh viễn.`)) return;
+    setPendingDelete({ id, label });
+  }
+
+  async function doDeleteMonth() {
+    if (!pendingDelete) return;
+    const { id } = pendingDelete;
+    setPendingDelete(null);
     await fetch(`/api/months/${id}`, { method: 'DELETE' });
     onChange();
   }
@@ -102,12 +110,30 @@ function MonthManager({ months, onChange, onSelect, activeId }) {
               <button className={`text-sm text-left flex-1 ${m._id === activeId ? 'font-semibold text-brand-700' : ''}`} onClick={() => onSelect(m._id)}>
                 {m.label}
               </button>
-              <button className="text-slate-400 hover:text-red-600 px-2" onClick={() => delMonth(m._id, m.label)}>✕</button>
+              <button
+                type="button"
+                className="icon-btn-danger"
+                onClick={() => delMonth(m._id, m.label)}
+                aria-label={`Xoá tháng ${m.label}`}
+                title="Xoá tháng"
+              >
+                ✕
+              </button>
             </li>
           ))}
-          {!months.length && <li className="text-sm text-slate-400 italic px-2">Chưa có tháng nào</li>}
+          {!months.length && <li className="text-sm text-slate-500 italic px-2">Chưa có tháng nào</li>}
         </ul>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Xoá tháng"
+        message={pendingDelete ? `Xoá ${pendingDelete.label}? Toàn bộ sản phẩm và nợ của tháng này sẽ bị xoá vĩnh viễn.` : ''}
+        confirmLabel="Xoá"
+        danger
+        onConfirm={doDeleteMonth}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
@@ -249,6 +275,7 @@ function ShippingFeePanel({ months, activeId, onChange }) {
   const [newName, setNewName] = useState('');
   const [newDate, setNewDate] = useState('');
   const [newAmount, setNewAmount] = useState('');
+  const [pendingRemoveIdx, setPendingRemoveIdx] = useState(null);
 
   useEffect(() => {
     const m = months.find(x => x._id === activeId);
@@ -298,8 +325,13 @@ function ShippingFeePanel({ months, activeId, onChange }) {
   }
 
   function handleRemove(idx) {
-    if (!confirm('Xóa khoản cước này?')) return;
-    const updated = fees.filter((_, i) => i !== idx);
+    setPendingRemoveIdx(idx);
+  }
+
+  function doRemove() {
+    if (pendingRemoveIdx === null) return;
+    const updated = fees.filter((_, i) => i !== pendingRemoveIdx);
+    setPendingRemoveIdx(null);
     saveFees(updated);
   }
 
@@ -308,6 +340,16 @@ function ShippingFeePanel({ months, activeId, onChange }) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+      <ConfirmDialog
+        open={pendingRemoveIdx !== null}
+        title="Xoá khoản cước"
+        message="Xoá khoản cước này?"
+        confirmLabel="Xoá"
+        danger
+        busy={busy}
+        onConfirm={doRemove}
+        onCancel={() => { if (!busy) setPendingRemoveIdx(null); }}
+      />
       <h3 className="font-semibold text-brand-700 mb-3 text-sm flex items-center gap-1.5">
         <span>🚚</span> Danh sách cước vận chuyển đơn hàng (Tháng này)
       </h3>
@@ -330,7 +372,16 @@ function ShippingFeePanel({ months, activeId, onChange }) {
                   <td className="p-2 text-slate-500">{f.date || '-'}</td>
                   <td className="p-2 text-right font-semibold text-rose-600">{fmtMoney(f.amount)}</td>
                   <td className="p-2 text-center">
-                    <button onClick={() => handleRemove(idx)} disabled={busy} className="text-slate-400 hover:text-red-500 p-1">✕</button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(idx)}
+                      disabled={busy}
+                      className="icon-btn-danger"
+                      aria-label="Xoá đợt nhập"
+                      title="Xoá đợt nhập"
+                    >
+                      ✕
+                    </button>
                   </td>
                 </tr>
               ))}

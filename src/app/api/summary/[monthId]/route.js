@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import Product from '@/models/Product';
 import Debt from '@/models/Debt';
 import { CATEGORIES } from '@/lib/categories';
-import { parseDienGiaiForStats } from '@/lib/giftHelper';
+import { computeProductTotals } from '@/lib/productMath';
 
 function round2(n) { return Math.round(n * 100) / 100; }
 
@@ -48,19 +48,14 @@ export async function GET(_req, { params }) {
     let tongVon = 0, tongBan = 0, tongLai = 0, tongChi = 0, vonCon = 0;
     for (const p of products) {
       if (p.categoryKey !== cat.key) continue;
-      const { giftQty, totalDiscount } = parseDienGiaiForStats(p.dienGiai);
-      const slBan = Number(p.slBan) || 0;
-      const giftInBan = Math.min(giftQty, slBan);
-      const effectiveSlBan = slBan - giftInBan;
-      
-      tongVon += (p.sl || 0) * (p.giaMua || 0);
-      tongBan += effectiveSlBan * (p.giaBan || 0) - totalDiscount;
-      
-      // Doanh thu tính bán thực và đã trừ giảm giá khách, chi phí tính hết slBan, trừ thêm giamCuoc (cột)
-      tongLai += effectiveSlBan * (p.giaBan || 0) - totalDiscount - slBan * (p.giaMua || 0) - (p.giamCuoc || 0);
-      
-      tongChi += (p.slChi || 0) * (p.giaMua || 0);
-      vonCon  += (p.slCon || 0) * (p.giaMua || 0);
+      const c = computeProductTotals(p);
+
+      // Mọi con số đến từ cùng một nguồn công thức (src/lib/productMath.js)
+      tongVon += c.tongVon;
+      tongBan += c.tongBan;
+      tongLai += c.tongLai;
+      tongChi += c.tongChi;
+      vonCon  += c.vonCon;
 
       const remain = getMonthsRemaining(p.date);
       const threshold = p.baoDongMonths ?? 12;

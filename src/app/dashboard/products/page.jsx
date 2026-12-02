@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
 import ProductTable from '@/components/ProductTable';
 import AiBillScannerModal from '@/components/AiBillScannerModal';
+import EmptyState from '@/components/ui/EmptyState';
 
 export default function ProductsPage() {
   return (
@@ -210,7 +211,7 @@ function ProductsPageContent() {
           <span className="text-xs bg-brand-50 text-brand-700 px-2 py-0.5 rounded-full font-medium">
             {products.length} tổng SP
           </span>
-          <span className="hidden md:inline-block text-[11px] text-slate-400">
+          <span className="hidden md:inline-block text-xs text-slate-500">
             (💡 Kéo thả ảnh hoặc bấm Ctrl+V vào trang để quét nhanh)
           </span>
         </div>
@@ -273,12 +274,15 @@ function ProductsPageContent() {
 
 function EmptyMonth() {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-      <div className="text-lg font-semibold mb-1">Chưa có tháng nào</div>
-      <p className="text-sm text-slate-500 mb-4">
-        Tạo tháng mới hoặc import từ file Excel / Google Sheet ở mục
-        <a href="/dashboard/manage" className="text-brand-600 hover:underline"> Tháng / Nhập / Xuất</a>.
-      </p>
-    </div>
+    <EmptyState
+      icon="📦"
+      title="Chưa có tháng nào"
+      description="Tạo tháng mới hoặc import từ file Excel / Google Sheet ở mục Tháng & dữ liệu."
+      action={
+        <a href="/dashboard/manage" className="btn">
+          Tạo tháng đầu tiên
+        </a>
+      }
+    />
   );
 }

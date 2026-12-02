@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Month from '@/models/Month';
 import Product from '@/models/Product';
-import { parseDienGiaiForStats } from '@/lib/giftHelper';
+import { computeProductTotals } from '@/lib/productMath';
 
 function round2(n) { return Math.round(n * 100) / 100; }
 
@@ -29,15 +29,11 @@ export async function GET(req, { params }) {
     let vonCon = 0;
     
     for (const p of products) {
-      const { giftQty, totalDiscount } = parseDienGiaiForStats(p.dienGiai);
-      const slBan = Number(p.slBan) || 0;
-      const giftInBan = Math.min(giftQty, slBan);
-      const effectiveSlBan = slBan - giftInBan;
-      
-      tongBan += effectiveSlBan * (p.giaBan || 0) - totalDiscount;
-      tongLai += effectiveSlBan * (p.giaBan || 0) - totalDiscount - slBan * (p.giaMua || 0) - (p.giamCuoc || 0);
-      tongChi += (p.slChi || 0) * (p.giaMua || 0);
-      vonCon += (p.slCon || 0) * (p.giaMua || 0);
+      const c = computeProductTotals(p);
+      tongBan += c.tongBan;
+      tongLai += c.tongLai;
+      tongChi += c.tongChi;
+      vonCon += c.vonCon;
     }
     
     // Tính tổng mua trong tháng từ mảng purchases

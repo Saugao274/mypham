@@ -51,6 +51,10 @@ export async function POST(req) {
       date: p.date || '',
       baoDongMonths: p.baoDongMonths ?? 6,
       dienGiai: '',
+      note: '',
+      // QUAN TRỌNG: reset entries. Tháng mới chưa bán gì, nên không được mang
+      // dòng ghi của tháng trước sang — sẽ làm đối soát lệch toàn bộ tháng.
+      entries: [],
       nhap: p.nhap || '',     // giữ nguồn nhập
     })).filter(p => p.sl > 0); // chỉ giữ lại sản phẩm có số lượng > 0
 

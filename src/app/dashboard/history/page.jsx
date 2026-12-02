@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 export default function HistoryPage() {
   const { monthId, months } = useCurrentMonth();
@@ -9,6 +10,7 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [mounted, setMounted] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -37,7 +39,11 @@ export default function HistoryPage() {
   }, [selectedMonth]);
 
   async function handleClearHistory() {
-    if (!confirm('Bạn có chắc chắn muốn xoá toàn bộ lịch sử chỉnh sửa? Thao tác này không thể hoàn tác.')) return;
+    setConfirmClear(true);
+  }
+
+  async function doClearHistory() {
+    setConfirmClear(false);
     await fetch('/api/history', { method: 'DELETE' });
     loadLogs();
   }
@@ -120,7 +126,7 @@ export default function HistoryPage() {
           {logs.length > 0 && (
             <button
               onClick={handleClearHistory}
-              className="text-xs text-slate-400 hover:text-red-600 px-2 py-1"
+              className="text-xs text-slate-500 hover:text-red-600 px-2 py-1"
               title="Xoá nhật ký"
             >
               Xoá lịch sử
@@ -131,7 +137,7 @@ export default function HistoryPage() {
 
       {/* Search Filter */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm flex items-center gap-2">
-        <span className="text-slate-400">🔍</span>
+        <span className="text-slate-500" aria-hidden="true">🔍</span>
         <input
           type="text"
           value={search}
@@ -140,21 +146,21 @@ export default function HistoryPage() {
           className="w-full text-xs outline-none bg-transparent"
         />
         {search && (
-          <button onClick={() => setSearch('')} className="text-xs text-slate-400 hover:text-slate-600">✕</button>
+          <button type="button" onClick={() => setSearch('')} aria-label="Xoá ô tìm kiếm" className="text-slate-500 hover:text-slate-700">✕</button>
         )}
       </div>
 
       {/* Log list */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         {loading ? (
-          <div className="p-8 text-center text-slate-400 text-sm">
+          <div className="p-8 text-center text-slate-500 text-sm">
             ⏳ Đang tải lịch sử...
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 space-y-2">
+          <div className="p-12 text-center text-slate-500 space-y-2">
             <div className="text-3xl">📭</div>
             <p className="text-sm font-medium">Chưa có lịch sử hoạt động nào</p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500">
               Mọi thay đổi khi thêm, sửa, xoá sản phẩm sẽ tự động xuất hiện tại đây.
             </p>
           </div>
@@ -167,7 +173,7 @@ export default function HistoryPage() {
                   <div className="text-xl shrink-0 mt-0.5">{meta.icon}</div>
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${meta.color}`}>
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${meta.color}`}>
                         {meta.label}
                       </span>
                       {log.targetName && (
@@ -176,7 +182,7 @@ export default function HistoryPage() {
                         </span>
                       )}
                       {log.monthId?.label && (
-                        <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-medium">
+                        <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
                           📅 {log.monthId.label}
                         </span>
                       )}
@@ -188,7 +194,7 @@ export default function HistoryPage() {
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                    <span className="text-xs text-slate-500 whitespace-nowrap">
                       {formatTime(log.createdAt)}
                     </span>
                   </div>
@@ -198,6 +204,16 @@ export default function HistoryPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmClear}
+        title="Xoá toàn bộ lịch sử"
+        message="Xoá toàn bộ lịch sử chỉnh sửa? Thao tác này không thể hoàn tác."
+        confirmLabel="Xoá hết"
+        danger
+        onConfirm={doClearHistory}
+        onCancel={() => setConfirmClear(false)}
+      />
     </div>
   );
 }

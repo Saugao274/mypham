@@ -1,23 +1,53 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
+import { useToast } from '@/components/ui/ToastProvider';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const round2 = n => Math.round(n * 100) / 100;
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
 
 export default function DebtTable({ monthId, debts, loading, onChanged }) {
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [newRow, setNewRow] = useState(empty());
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   function empty() { return { khach: '', soTien: 0, daThanhToan: 0, noTu: '', dienGiai: '' }; }
 
   async function saveNew() {
-    if (!newRow.khach.trim()) return;
+    if (!newRow.khach.trim()) {
+      toast.info('Nhập tên khách trước đã.');
+      return;
+    }
     const res = await fetch('/api/debts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...newRow, monthId }),
     });
-    if (res.ok) { setNewRow(empty()); setAdding(false); onChanged(); }
+    if (res.ok) {
+      setNewRow(empty());
+      setAdding(false);
+      onChanged();
+    } else {
+      toast.error('Không thêm được khoản nợ.');
+    }
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/debts/${pendingDelete._id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('delete failed');
+      toast.success(`Đã xoá khoản nợ của ${pendingDelete.khach}.`);
+      onChanged();
+    } catch {
+      toast.error('Không xoá được khoản nợ.');
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
+    }
   }
 
   const totalSoTien = debts.reduce((s, d) => s + (d.soTien || 0), 0);
@@ -70,9 +100,9 @@ export default function DebtTable({ monthId, debts, loading, onChanged }) {
                 </td>
               </tr>
             )}
-            {debts.map((d, i) => <DebtRow key={d._id} debt={d} index={i + 1} onChanged={onChanged} />)}
+            {debts.map((d, i) => <DebtRow key={d._id} debt={d} index={i + 1} onChanged={onChanged} onRequestDelete={setPendingDelete} />)}
             {!debts.length && !adding && (
-              <tr><td colSpan="8" className="text-center text-slate-400 py-6">
+              <tr><td colSpan="8" className="text-center text-slate-500 py-6">
                 {loading ? 'Đang tải…' : 'Chưa có khoản nợ nào'}
               </td></tr>
             )}
@@ -90,11 +120,22 @@ export default function DebtTable({ monthId, debts, loading, onChanged }) {
           )}
         </table>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Xoá khoản nợ"
+        message={pendingDelete ? `Xoá khoản nợ của ${pendingDelete.khach}? Thao tác này không hoàn tác được.` : ''}
+        confirmLabel="Xoá"
+        danger
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => { if (!deleting) setPendingDelete(null); }}
+      />
     </div>
   );
 }
 
-function DebtRow({ debt, index, onChanged }) {
+function DebtRow({ debt, index, onChanged, onRequestDelete }) {
   const [local, setLocal] = useState(debt);
   useEffect(() => { setLocal(debt); }, [debt._id, debt.updatedAt]);
   const t = useRef(null);
@@ -118,22 +159,30 @@ function DebtRow({ debt, index, onChanged }) {
     });
     onChanged();
   }
-  async function del() {
-    if (!confirm(`Xoá khoản nợ của ${local.khach}?`)) return;
-    await fetch(`/api/debts/${debt._id}`, { method: 'DELETE' });
-    onChanged();
+  function del() {
+    if (onRequestDelete) onRequestDelete(debt);
   }
 
   return (
     <tr>
-      <td className="text-slate-400 text-center">{index}</td>
+      <td className="text-slate-500 text-center">{index}</td>
       <td><input className="cell-input" value={local.khach} onChange={e => upd('khach', e.target.value)} /></td>
       <NumCell value={local.soTien ?? 0} onChange={v => upd('soTien', v)} />
       <NumCell value={local.daThanhToan ?? 0} onChange={v => upd('daThanhToan', v)} />
       <td className={`text-right bg-slate-50 font-medium ${conNo > 0 ? 'text-red-600' : 'text-green-700'}`}>{fmt(conNo)}</td>
       <td><input className="cell-input" value={local.noTu || ''} onChange={e => upd('noTu', e.target.value)} /></td>
       <td><input className="cell-input" value={local.dienGiai || ''} onChange={e => upd('dienGiai', e.target.value)} /></td>
-      <td><button className="text-slate-400 hover:text-red-600" onClick={del}>✕</button></td>
+      <td>
+        <button
+          type="button"
+          className="icon-btn-danger"
+          onClick={del}
+          aria-label={`Xoá khoản nợ của ${local.khach}`}
+          title="Xoá khoản nợ"
+        >
+          ✕
+        </button>
+      </td>
     </tr>
   );
 }

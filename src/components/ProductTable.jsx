@@ -1,6 +1,21 @@
 'use client';
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { parseDienGiaiForStats } from '@/lib/giftHelper';
+import { computeProductTotals, applyProductEdit, deriveSlCon } from '@/lib/productMath';
+import { useToast } from '@/components/ui/ToastProvider';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import EntryEditor from '@/components/EntryEditor';
+import { entriesToDienGiai, dienGiaiToEntries, reconcile } from '@/lib/dienGiaiEntries';
+
+/**
+ * Nhãn cho nút mở bảng nhập khách trong ô Diễn giải.
+ *
+ * Cố tình tránh thuật ngữ kỹ thuật ("cấu trúc", "dòng ghi") — người dùng
+ * đang bán hàng, không quan tâm mô hình dữ liệu. Ô trống thì mời thêm;
+ * đã có nội dung thì mời sửa.
+ */
+function entryButtonLabel(dienGiai) {
+  return String(dienGiai || '').trim() ? 'Sửa' : '＋ Thêm';
+}
 
 function suggestCategory(name, items) {
   if (!name || !items || !items.length) return "";
@@ -66,23 +81,7 @@ function suggestCategory(name, items) {
   return "";
 }
 
-const round2 = n => Math.round(n * 100) / 100;
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
-
-function computeDerived(p) {
-  const { giftQty, totalDiscount } = parseDienGiaiForStats(p.dienGiai);
-  const slBan = Number(p.slBan) || 0;
-  const giftInBan = Math.min(giftQty, slBan);
-  const effectiveSlBan = slBan - giftInBan;
-  
-  const tongVon = round2((p.sl || 0) * (p.giaMua || 0));
-  const vonCon = round2((p.slCon || 0) * (p.giaMua || 0));
-  const tongBan = round2(effectiveSlBan * (p.giaBan || 0) - totalDiscount);
-  const tongChi = round2((p.slChi || 0) * (p.giaMua || 0));
-  // Doanh thu đã trừ totalDiscount, chi phí tính hết slBan, trừ thêm giamCuoc
-  const tongLai = round2(effectiveSlBan * (p.giaBan || 0) - totalDiscount - slBan * (p.giaMua || 0) - (p.giamCuoc || 0));
-  return { tongVon, vonCon, tongBan, tongLai, tongChi };
-}
 
 function getMonthsRemaining(dateStr) {
   if (!dateStr) return null;
@@ -114,8 +113,11 @@ function getMonthsRemaining(dateStr) {
 }
 
 export default function ProductTable({ monthId, category, items, loading, onChanged, onRowChange, initialSearch }) {
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [newRow, setNewRow] = useState(makeEmpty());
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [sortConfig, setSortConfig] = useState({ key: null, dir: 'asc' });
   const [filters, setFilters] = useState(initialSearch ? { ten: initialSearch } : {});
@@ -145,8 +147,9 @@ export default function ProductTable({ monthId, category, items, loading, onChan
 
   function makeEmpty() {
     return {
-      ten: '', loaiHang: '', sl: 0, giaMua: 0, giaBan: 0, slCon: 0,
+      ten: '', loaiHang: '', sl: 0, giaMua: 0, giaBan: 0, slCon: '',
       slBan: 0, slChi: 0, giamCuoc: 0, date: '', baoDongMonths: 12, dienGiai: '', nhap: '',
+      note: '', entries: [],
     };
   }
 
@@ -158,8 +161,12 @@ export default function ProductTable({ monthId, category, items, loading, onChan
       }
       return;
     }
+    // Bỏ các key nội bộ của UI (_clampField, _clampReason...) trước khi gửi lên API.
     const body = { ...newRow, monthId, categoryKey: category?.key || 'tap_hoa' };
-    if (!body.slCon) body.slCon = body.sl;
+    for (const k of Object.keys(body)) {
+      if (k.startsWith('_')) delete body[k];
+    }
+    if (body.slCon === '' || body.slCon === null || body.slCon === undefined) body.slCon = body.sl || 0;
     const res = await fetch('/api/products', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -170,9 +177,9 @@ export default function ProductTable({ monthId, category, items, loading, onChan
       setAdding(false);
       onChanged();
     } else {
-      alert('Lỗi khi thêm sản phẩm');
+      toast.error('Không thêm được sản phẩm. Kiểm tra lại tên và danh mục.');
     }
-  }, [newRow, monthId, category, onChanged]);
+  }, [newRow, monthId, category, onChanged, toast]);
 
   const processedItems = useMemo(() => {
     let arr = items.map((item, i) => ({ ...item, _originalIndex: i + 1 }));
@@ -214,14 +221,32 @@ export default function ProductTable({ monthId, category, items, loading, onChan
   };
 
   const totals = processedItems.reduce((acc, p) => {
-    const c = computeDerived(p);
+    const c = computeProductTotals(p);
     acc.tongVon += c.tongVon; acc.vonCon += c.vonCon;
     acc.tongBan += c.tongBan; acc.tongLai += c.tongLai; acc.tongChi += c.tongChi;
     return acc;
   }, { tongVon: 0, vonCon: 0, tongBan: 0, tongLai: 0, tongChi: 0 });
 
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/products/${pendingDelete._id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('delete failed');
+      toast.success(`Đã xoá "${pendingDelete.ten}".`);
+      onChanged();
+    } catch {
+      toast.error('Không xoá được sản phẩm.');
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
+    }
+  }
+
   const showLoai = category?.hasLoaiHang;
-  const totalCols = (showLoai ? 1 : 0) + (showCalculated ? 5 : 0) + (hideExtra ? 0 : 4) + 10;
+  // +10 = số cột cố định (TT, Tên, SL, Giá mua, SL còn, Giá bán, SL bán, SL chi, Date, nút xoá)
+  // nhóm phụ (Báo động, Diễn giải, Ghi chú, Giảm/Tặng, Nhập) tách riêng để ẩn/hiện.
+  const totalCols = (showLoai ? 1 : 0) + (showCalculated ? 5 : 0) + (hideExtra ? 0 : 5) + 10;
 
   function renderTh(k, label, className = '') {
     return (
@@ -275,7 +300,10 @@ export default function ProductTable({ monthId, category, items, loading, onChan
         </div>
       </div>
 
-      <div className="scroll-x">
+      {/* --table-offset: phần chrome phía trên bảng (thanh app + action bar +
+          tab danh mục + tiêu đề card). Để bảng vừa đúng khung nhìn thì tiêu đề
+          sticky mới bám đúng chỗ. Nếu giao diện phía trên đổi chiều cao, chỉnh số này. */}
+      <div className="scroll-x" style={{ '--table-offset': '270px' }}>
         <table className="tbl text-sm">
           <thead>
             <tr>
@@ -294,8 +322,9 @@ export default function ProductTable({ monthId, category, items, loading, onChan
               {renderTh('slChi', 'SL chi', 'text-right min-w-[70px]')}
               {showCalculated && <th className="text-right bg-slate-50 min-w-[90px]">Tổng chi</th>}
               {renderTh('date', 'Date', 'min-w-[80px]')}
-              {!hideExtra && renderTh('baoDongMonths', 'Báo động', 'text-center min-w-[70px] text-[11px] leading-tight')}
+              {!hideExtra && renderTh('baoDongMonths', 'Báo động', 'text-center min-w-[70px] text-xs leading-tight')}
               {!hideExtra && renderTh('dienGiai', 'Diễn giải', 'min-w-[160px]')}
+              {!hideExtra && renderTh('note', 'Ghi chú', 'min-w-[140px]')}
               {!hideExtra && renderTh('giamCuoc', 'Giảm/Tặng', 'text-right min-w-[80px]')}
               {!hideExtra && renderTh('nhap', 'Nhập', 'min-w-[100px]')}
               <th></th>
@@ -318,6 +347,7 @@ export default function ProductTable({ monthId, category, items, loading, onChan
               <td className="px-1 py-1">{renderFilter('date')}</td>
               {!hideExtra && <td></td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('dienGiai')}</td>}
+              {!hideExtra && <td className="px-1 py-1">{renderFilter('note')}</td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('giamCuoc')}</td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('nhap')}</td>}
               <td></td>
@@ -328,10 +358,10 @@ export default function ProductTable({ monthId, category, items, loading, onChan
               <NewRow items={items} row={newRow} setRow={setNewRow} showLoai={showLoai} showCalculated={showCalculated} hideExtra={hideExtra} totalCols={totalCols} onSave={saveNew} onCancel={() => { setAdding(false); setNewRow(makeEmpty()); }} />
             )}
             {processedItems.map((p, idx) => (
-              <EditableRow key={p._id || `prod-${idx}`} index={p._originalIndex} product={p} showLoai={showLoai} showCalculated={showCalculated} hideExtra={hideExtra} onChanged={onChanged} onRowChange={onRowChange} />
+              <EditableRow key={p._id || `prod-${idx}`} index={p._originalIndex} product={p} showLoai={showLoai} showCalculated={showCalculated} hideExtra={hideExtra} onChanged={onChanged} onRowChange={onRowChange} onRequestDelete={setPendingDelete} />
             ))}
             {!processedItems.length && !adding && (
-              <tr><td colSpan={totalCols} className="text-center text-slate-400 py-6">
+              <tr><td colSpan={totalCols} className="text-center text-slate-500 py-6">
                 {loading ? 'Đang tải…' : 'Không có dữ liệu'}
               </td></tr>
             )}
@@ -349,22 +379,39 @@ export default function ProductTable({ monthId, category, items, loading, onChan
                 {showCalculated && <td className="text-right text-green-700">{fmt(totals.tongLai)}</td>}
                 <td></td>
                 {showCalculated && <td className="text-right text-red-700">{fmt(totals.tongChi)}</td>}
-                <td colSpan={hideExtra ? 2 : 6}></td>
+                <td colSpan={hideExtra ? 2 : 7}></td>
               </tr>
             </tfoot>
           )}
         </table>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Xoá sản phẩm"
+        message={pendingDelete ? `Xoá "${pendingDelete.ten}"? Thao tác này không hoàn tác được.` : ''}
+        confirmLabel="Xoá"
+        danger
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => { if (!deleting) setPendingDelete(null); }}
+      />
     </div>
   );
 }
 
 function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, totalCols, onSave, onCancel }) {
   const trRef = useRef(null);
+  const rowRef = useRef(row);
+  const slConTouchedRef = useRef(false);
   const onSaveRef = useRef(onSave);
+  const [openEntries, setOpenEntries] = useState(false);
   useEffect(() => {
     onSaveRef.current = onSave;
   }, [onSave]);
+
+  // Giữ bản mới nhất cho upd(); tránh đọc state cũ khi gõ nhanh nhiều ô.
+  useEffect(() => { rowRef.current = row; }, [row]);
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -384,23 +431,39 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
     return (items || []).filter(p => (p.ten || '').trim().toLowerCase() === t);
   }, [row.ten, items]);
 
-  const upd = (k, v) => setRow(r => {
-    let next = { ...r, [k]: v };
-    if (k === 'ten' && v && !r.loaiHang) {
+  const upd = (k, v) => {
+    // applyProductEdit là hàm thuần; toàn bộ tính toán dồn về đó.
+    let next = applyProductEdit(rowRef.current, k, v);
+    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v) };
+    if (k === 'ten' && v && !next.loaiHang) {
       const sug = suggestCategory(v, items);
-      if (sug) next.loaiHang = sug;
+      if (sug) next = { ...next, loaiHang: sug };
     }
-    if (k === 'sl' || k === 'slBan' || k === 'slChi') {
-      if (k === 'slBan' && next.slBan > next.sl) next.slBan = next.sl;
-      if (k === 'slChi' && next.slChi > next.sl) next.slChi = next.sl;
-      let sl = Number(next.sl) || 0;
-      let slBan = Number(next.slBan) || 0;
-      let slChi = Number(next.slChi) || 0;
-      let con = sl - slBan - slChi;
-      next.slCon = con >= 0 ? con : 0;
+    // Dòng MỚI: nếu người dùng chưa tự sửa "SL còn" thì luôn suy ra từ SL/SL bán/SL chi.
+    // (Dòng đã lưu thì ngược lại — xem EditableRow: không được ghi đè tồn kho thật.)
+    if ((k === 'sl' || k === 'slBan' || k === 'slChi') && !slConTouchedRef.current) {
+      next = { ...next, slCon: deriveSlCon(next) };
     }
-    return next;
-  });
+    if (k === 'slCon') slConTouchedRef.current = true;
+    rowRef.current = next;
+    setRow(next);
+    return next[k];
+  };
+
+  const preview = computeProductTotals(row);
+  const rowSuggestedSlCon = deriveSlCon(row);
+  const slConHint =
+    row.slCon !== '' && row.slCon !== null && row.slCon !== undefined &&
+    Number(row.slCon) !== rowSuggestedSlCon ? (
+      <div className="text-[13px] text-amber-800 bg-amber-50 px-1.5 py-0.5 mt-1 rounded whitespace-nowrap">
+        theo công thức: {rowSuggestedSlCon}
+      </div>
+    ) : null;
+  const clampHint = row._clampField ? (
+    <div className="text-[13px] font-semibold text-red-700 bg-red-50 px-1.5 py-0.5 mt-1 rounded border border-red-200">
+      ⚠️ {row._clampReason}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -410,60 +473,54 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
           <AutoTextArea autoFocus className="font-medium" value={row.ten} onChange={v => upd('ten', v)} placeholder="Tên sản phẩm" />
         </td>
         {showLoai && <td><AutoTextArea value={row.loaiHang} onChange={v => upd('loaiHang', v)} /></td>}
-        <NumInput value={row.sl} onChange={v => upd('sl', v)} />
-        <NumInput value={row.giaMua} onChange={v => upd('giaMua', v)} />
-        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(round2((row.sl || 0) * (row.giaMua || 0)))}</td>}
-        <NumInput value={row.slCon} onChange={v => upd('slCon', v)} placeholder={String(row.sl || 0)} />
-        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(round2((row.slCon || 0) * (row.giaMua || 0)))}</td>}
-        <NumInput value={row.giaBan} onChange={v => upd('giaBan', v)} />
-        <NumInput value={row.slBan} onChange={v => upd('slBan', v)} />
-        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(round2((row.slBan || 0) * (row.giaBan || 0)))}</td>}
-        {showCalculated && <td className="text-right text-slate-400 bg-slate-50"></td>}
-        <NumInput value={row.slChi} onChange={v => upd('slChi', v)} />
-        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(round2((row.slChi || 0) * (row.giaMua || 0)))}</td>}
+        <NumberCell value={row.sl} onChange={v => upd('sl', v)} hint={row._clampField === 'sl' ? clampHint : null} />
+        <NumberCell value={row.giaMua} onChange={v => upd('giaMua', v)} />
+        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.tongVon)}</td>}
+        <NumberCell value={row.slCon} onChange={v => upd('slCon', v)} placeholder={String(row.sl || 0)} hint={slConHint} />
+        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.vonCon)}</td>}
+        <NumberCell value={row.giaBan} onChange={v => upd('giaBan', v)} />
+        <NumberCell value={row.slBan} onChange={v => upd('slBan', v)} hint={row._clampField === 'slBan' ? clampHint : null} />
+        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.tongBan)}</td>}
+        {showCalculated && <td className={`text-right bg-slate-50 font-medium ${preview.tongLai >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(preview.tongLai)}</td>}
+        <NumberCell value={row.slChi} onChange={v => upd('slChi', v)} hint={row._clampField === 'slChi' ? clampHint : null} />
+        {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.tongChi)}</td>}
         <td><input className="cell-input text-center" value={row.date} onChange={e => upd('date', e.target.value)} placeholder="mm/yy" /></td>
-        {!hideExtra && <NumInput value={row.baoDongMonths} onChange={v => upd('baoDongMonths', v)} />}
+        {!hideExtra && <NumberCell value={row.baoDongMonths} onChange={v => upd('baoDongMonths', v)} />}
         {!hideExtra && (
-          <td className="relative group">
-            <AutoTextArea value={row.dienGiai} onChange={v => upd('dienGiai', v)} />
-            {(() => {
-              const dg = row.dienGiai;
-              if (typeof dg !== 'string' || !dg.trim()) return null;
-              const parts = dg.split(/[,\n]/);
-              let parsedQty = 0;
-              for (let p of parts) {
-                p = p.trim();
-                if (!p) continue;
-                let str = p;
-                if (/tặng/i.test(str)) {
-                  str = str.replace(/\(?tặng\)?/gi, '').trim();
-                } else {
-                  const discMatch = str.match(/(?:-|\()\s*(\d+)[kK]?\s*\)?$/);
-                  if (discMatch) str = str.substring(0, discMatch.index).trim();
-                }
-                const qtyMatch = str.match(/^(.*?)\s+([\d\+]+)$/);
-                if (qtyMatch) {
-                  const nums = qtyMatch[2].split('+');
-                  let sum = 0;
-                  for (const n of nums) sum += parseInt(n || 0, 10);
-                  parsedQty += sum;
-                } else {
-                  parsedQty += 1;
-                }
-              }
-              const expected = (Number(row.slBan) || 0) + (Number(row.slChi) || 0);
-              if (parsedQty > 0 && parsedQty !== expected) {
-                return (
-                  <div className="text-[10px] font-bold text-red-500 bg-red-50 px-1 mt-0.5 rounded shadow-sm">
-                    ⚠️ SL lệch: {parsedQty} ≠ {expected}
-                  </div>
-                );
-              }
-              return null;
-            })()}
+          <td className="align-top">
+            {Array.isArray(row.entries) && row.entries.length > 0 ? (
+              <>
+                <div className="text-sm text-slate-700 leading-snug whitespace-pre-wrap">
+                  {entriesToDienGiai(row.entries)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenEntries(true)}
+                  className="mt-1 text-xs font-semibold text-brand-700 underline"
+                >
+                  Sửa
+                </button>
+              </>
+            ) : (
+              <>
+                <AutoTextArea
+                  value={row.dienGiai}
+                  onChange={v => upd('dienGiai', v)}
+                  placeholder="Ai mua? gõ tên khách…"
+                />
+                <button
+                  type="button"
+                  onClick={() => setOpenEntries(true)}
+                  className="mt-1 text-xs font-semibold text-brand-700 underline"
+                >
+                  {entryButtonLabel(row.dienGiai)}
+                </button>
+              </>
+            )}
           </td>
         )}
-        {!hideExtra && <NumInput value={row.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
+        {!hideExtra && <td><AutoTextArea value={row.note} onChange={v => upd('note', v)} placeholder="Ghi chú…" /></td>}
+        {!hideExtra && <NumberCell value={row.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
         {!hideExtra && <td><AutoTextArea value={row.nhap} onChange={v => upd('nhap', v)} /></td>}
         <td>
           <div className="flex gap-1 justify-center">
@@ -472,6 +529,18 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
           </div>
         </td>
       </tr>
+      {openEntries && (
+        <EntryEditor
+          entries={Array.isArray(row.entries) && row.entries.length > 0 ? row.entries : dienGiaiToEntries(row.dienGiai)}
+          slBan={Number(row.slBan) || 0}
+          slChi={Number(row.slChi) || 0}
+          onClose={() => setOpenEntries(false)}
+          onSave={(next) => {
+            upd('entries', next);
+            setOpenEntries(false);
+          }}
+        />
+      )}
       {duplicateMatches.length > 0 && (
         <tr className="bg-amber-100/90 border-b border-amber-300 text-amber-900 text-xs">
           <td colSpan={totalCols} className="py-2 px-3">
@@ -492,35 +561,41 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
   );
 }
 
-function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onChanged, onRowChange }) {
+function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onChanged, onRowChange, onRequestDelete }) {
   const [local, setLocal] = useState(product);
-  useEffect(() => { setLocal(product); }, [product._id, product.updatedAt]);
+  const localRef = useRef(product);
   const savingRef = useRef(null);
-  const derived = computeDerived(local);
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef(null);
+  const [openEntries, setOpenEntries] = useState(false);
+  // Chỉ gợi ý "SL còn" khi chính người dùng vừa sửa SL/SL bán/SL chi trong phiên này,
+  // để không làm phiền những dòng cũ vốn đã lệch công thức có lý do.
+  const qtyEditedRef = useRef(false);
+  useEffect(() => {
+    setLocal(product);
+    localRef.current = product;
+  }, [product._id, product.updatedAt]);
 
+  const derived = computeProductTotals(local);
+
+  // Một nhịp nhập: tính bằng hàm thuần -> cập nhật dòng -> báo cha -> hẹn lưu.
+  // KHÔNG đặt side-effect nào bên trong updater của setState (đó là bug cũ:
+  // onRowChange/setTimeout chạy trong lúc render nên update của cha bị rơi).
   function upd(k, v) {
-    setLocal(prev => {
-      const next = { ...prev, [k]: v };
-      if (k === 'sl' || k === 'slBan' || k === 'slChi') {
-        if (k === 'slBan' && next.slBan > next.sl) next.slBan = next.sl;
-        if (k === 'slChi' && next.slChi > next.sl) next.slChi = next.sl;
-        let sl = Number(next.sl) || 0;
-        let slBan = Number(next.slBan) || 0;
-        let slChi = Number(next.slChi) || 0;
-        let con = sl - slBan - slChi;
-        next.slCon = con >= 0 ? con : 0;
-      }
-      
-      if (onRowChange) onRowChange(product._id, next);
-      
-      if (savingRef.current) clearTimeout(savingRef.current);
-      savingRef.current = setTimeout(() => save(next), 500);
-      return next;
-    });
+    let next = applyProductEdit(localRef.current, k, v);
+    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v) };
+    localRef.current = next;
+    if (k === 'sl' || k === 'slBan' || k === 'slChi') qtyEditedRef.current = true;
+    if (k === 'slCon') qtyEditedRef.current = false;
+    setLocal(next);
+    if (onRowChange) onRowChange(product._id, next);
+    if (savingRef.current) clearTimeout(savingRef.current);
+    savingRef.current = setTimeout(() => save(next), 500);
+    return next[k];
   }
 
-  async function save(next) {
-    const fields = ['ten','loaiHang','sl','giaMua','giaBan','slCon','slBan','slChi','giamCuoc','date','baoDongMonths','dienGiai','nhap'];
+  async function patchProduct(next) {
+    const fields = ['ten','loaiHang','sl','giaMua','giaBan','slCon','slBan','slChi','giamCuoc','date','baoDongMonths','dienGiai','nhap','entries','note'];
     const payload = {};
     for (const f of fields) payload[f] = next[f];
     await fetch(`/api/products/${product._id}`, {
@@ -530,10 +605,29 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
     });
   }
 
-  async function del() {
-    if (!confirm(`Xoá "${local.ten}"?`)) return;
-    await fetch(`/api/products/${product._id}`, { method: 'DELETE' });
-    onChanged();
+  // Tuần tự hoá PATCH: request cũ không được về sau rồi ghi đè số mới.
+  async function save(next) {
+    if (inFlightRef.current) {
+      pendingRef.current = next;
+      return;
+    }
+    inFlightRef.current = true;
+    try {
+      await patchProduct(next);
+    } catch (err) {
+      console.error('Lưu sản phẩm thất bại', err);
+    } finally {
+      inFlightRef.current = false;
+      const queued = pendingRef.current;
+      if (queued) {
+        pendingRef.current = null;
+        save(queued);
+      }
+    }
+  }
+
+  function del() {
+    if (onRequestDelete) onRequestDelete(product);
   }
 
   const remain = getMonthsRemaining(local.date);
@@ -544,110 +638,130 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
     else if (remain <= threshold) dateClass += " !bg-orange-400 !text-white !border-orange-500";
   }
 
+  // SL còn KHÔNG tự ghi đè (giữ tồn kho thật của tháng carry-over / dòng import).
+  // Chỉ gợi ý, người dùng bấm mới đổi.
+  const suggestedSlCon = deriveSlCon(local);
+  const slConDiffers =
+    qtyEditedRef.current &&
+    local.slCon !== '' && local.slCon !== null && local.slCon !== undefined &&
+    Number(local.slCon) !== suggestedSlCon;
+  const slConHint = slConDiffers ? (
+    <div className="text-[13px] text-amber-800 bg-amber-50 px-1.5 py-0.5 mt-1 rounded whitespace-nowrap">
+      theo công thức: {suggestedSlCon}{' '}
+      <button
+        type="button"
+        className="font-bold underline hover:text-amber-900"
+        onClick={() => upd('slCon', suggestedSlCon)}
+      >
+        dùng
+      </button>
+    </div>
+  ) : null;
+
+  // Kẹp SL không được âm thầm nuốt số đã gõ.
+  const clampHint = local._clampField ? (
+    <div className="text-[13px] font-semibold text-red-700 bg-red-50 px-1.5 py-0.5 mt-1 rounded border border-red-200">
+      ⚠️ {local._clampReason}
+    </div>
+  ) : null;
+
+  const hasEntries = Array.isArray(local.entries) && local.entries.length > 0;
+  const rec = hasEntries ? reconcile(local.entries, { slBan: local.slBan, slChi: local.slChi }) : null;
+
   return (
+    <>
     <tr className="hover:bg-slate-50/50 transition-colors">
-      <td className="text-slate-400 text-center font-medium">{index}</td>
+      <td className="text-slate-500 text-center font-medium">{index}</td>
       <td><AutoTextArea className="font-medium" value={local.ten} onChange={v => upd('ten', v)} /></td>
       {showLoai && <td><AutoTextArea value={local.loaiHang || ''} onChange={v => upd('loaiHang', v)} /></td>}
-      <NumCell value={local.sl} onChange={v => upd('sl', v)} />
-      <NumCell value={local.giaMua} onChange={v => upd('giaMua', v)} />
+      <NumberCell value={local.sl} onChange={v => upd('sl', v)} hint={local._clampField === 'sl' ? clampHint : null} />
+      <NumberCell value={local.giaMua} onChange={v => upd('giaMua', v)} />
       {showCalculated && <td className="text-right bg-slate-50 text-slate-600">{fmt(derived.tongVon)}</td>}
-      <NumCell value={local.slCon} onChange={v => upd('slCon', v)} />
+      <NumberCell value={local.slCon} onChange={v => upd('slCon', v)} hint={slConHint} />
       {showCalculated && <td className="text-right bg-slate-50 text-slate-600">{fmt(derived.vonCon)}</td>}
-      <NumCell value={local.giaBan} onChange={v => upd('giaBan', v)} />
-      <NumCell value={local.slBan} onChange={v => upd('slBan', v)} />
+      <NumberCell value={local.giaBan} onChange={v => upd('giaBan', v)} />
+      <NumberCell value={local.slBan} onChange={v => upd('slBan', v)} hint={local._clampField === 'slBan' ? clampHint : null} />
       {showCalculated && <td className="text-right bg-slate-50 text-slate-600">{fmt(derived.tongBan)}</td>}
       {showCalculated && <td className={`text-right bg-slate-50 font-medium ${derived.tongLai >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(derived.tongLai)}</td>}
-      <NumCell value={local.slChi} onChange={v => upd('slChi', v)} />
+      <NumberCell value={local.slChi} onChange={v => upd('slChi', v)} hint={local._clampField === 'slChi' ? clampHint : null} />
       {showCalculated && <td className="text-right bg-slate-50 text-red-600">{fmt(derived.tongChi)}</td>}
       <td className="p-1"><input className={dateClass} value={local.date || ''} onChange={e => upd('date', e.target.value)} title={remain !== null ? `Còn ${remain} tháng` : ''} /></td>
-      {!hideExtra && <NumCell value={local.baoDongMonths ?? 12} onChange={v => upd('baoDongMonths', v)} />}
+      {!hideExtra && <NumberCell value={local.baoDongMonths ?? 12} onChange={v => upd('baoDongMonths', v)} />}
       {!hideExtra && (
-        <td className="relative group">
-          <AutoTextArea value={local.dienGiai || ''} onChange={v => upd('dienGiai', v)} />
-          {(() => {
-            const dg = local.dienGiai;
-            if (typeof dg !== 'string' || !dg.trim()) return null;
-            const parts = dg.split(/[,\n]/);
-            let parsedQty = 0;
-            for (let p of parts) {
-              p = p.trim();
-              if (!p) continue;
-              let str = p;
-              if (/tặng/i.test(str)) {
-                str = str.replace(/\(?tặng\)?/gi, '').trim();
-              } else {
-                const discMatch = str.match(/(?:-|\()\s*(\d+)[kK]?\s*\)?$/);
-                if (discMatch) str = str.substring(0, discMatch.index).trim();
-              }
-              const qtyMatch = str.match(/^(.*?)\s+([\d\+]+)$/);
-              if (qtyMatch) {
-                const nums = qtyMatch[2].split('+');
-                let sum = 0;
-                for (const n of nums) sum += parseInt(n || 0, 10);
-                parsedQty += sum;
-              } else {
-                parsedQty += 1;
-              }
-            }
-            const expected = (Number(local.slBan) || 0) + (Number(local.slChi) || 0);
-            if (parsedQty > 0 && parsedQty !== expected) {
-              return (
-                <div className="text-[10px] font-bold text-red-500 bg-red-50 px-1 mt-0.5 rounded shadow-sm">
-                  ⚠️ SL lệch: {parsedQty} ≠ {expected}
-                </div>
-              );
-            }
-            return null;
-          })()}
+        <td className="align-top">
+          {hasEntries ? (
+            <>
+              <div className="text-sm text-slate-700 leading-snug whitespace-pre-wrap">
+                {entriesToDienGiai(local.entries)}
+              </div>
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setOpenEntries(true)}
+                  className="text-xs font-semibold text-brand-700 underline"
+                >
+                  Sửa
+                </button>
+                {rec && (
+                  <span
+                    className={`text-xs px-1.5 py-0.5 rounded-full border ${
+                      rec.ok
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : 'bg-red-50 text-red-800 border-red-300'
+                    }`}
+                    title={rec.ok ? 'Khớp SL bán / SL chi' : rec.gaps.map(g => `${g.group}: ${g.actual}/${g.expected}`).join(' · ')}
+                  >
+                    {rec.ok ? '✓ cân' : `⚠️ lệch ${rec.gaps.map(g => `${g.group === 'ban' ? 'bán' : 'chi'} ${g.actual}/` + g.expected).join(' · ')}`}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <AutoTextArea
+                value={local.dienGiai || ''}
+                onChange={v => upd('dienGiai', v)}
+                placeholder="Ai mua? gõ tên khách…"
+              />
+              <button
+                type="button"
+                onClick={() => setOpenEntries(true)}
+                className="mt-1 text-xs font-semibold text-brand-700 underline"
+              >
+                {entryButtonLabel(local.dienGiai)}
+              </button>
+            </>
+          )}
         </td>
       )}
-      {!hideExtra && <NumCell value={local.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
+      {!hideExtra && <td><AutoTextArea value={local.note || ''} onChange={v => upd('note', v)} placeholder="Ghi chú…" /></td>}
+      {!hideExtra && <NumberCell value={local.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
       {!hideExtra && <td><AutoTextArea value={local.nhap || ''} onChange={v => upd('nhap', v)} /></td>}
       <td className="text-center">
-        <button onClick={del} className="text-slate-400 hover:text-red-600 p-1" title="Xoá">✕</button>
+        <button
+          type="button"
+          onClick={del}
+          className="icon-btn-danger"
+          aria-label={`Xoá sản phẩm ${local.ten}`}
+          title="Xoá sản phẩm"
+        >
+          ✕
+        </button>
       </td>
     </tr>
-  );
-}
-
-function NumInput({ value, onChange, placeholder }) {
-  const [text, setText] = useState(value === null || value === undefined ? '' : String(value));
-  const isFocused = useRef(false);
-
-  useEffect(() => {
-    if (!isFocused.current) {
-      setText(value === null || value === undefined ? '' : String(value));
-    }
-  }, [value]);
-
-  return (
-    <td>
-      <input
-        type="number"
-        step="any"
-        value={text}
-        onFocus={e => {
-          isFocused.current = true;
-          e.target.select();
+    {openEntries && (
+      <EntryEditor
+        entries={hasEntries ? local.entries : dienGiaiToEntries(local.dienGiai)}
+        slBan={Number(local.slBan) || 0}
+        slChi={Number(local.slChi) || 0}
+        onClose={() => setOpenEntries(false)}
+        onSave={(next) => {
+          upd('entries', next);
+          setOpenEntries(false);
         }}
-        onChange={e => {
-          const val = e.target.value;
-          setText(val);
-          onChange(val === '' ? 0 : Number(val));
-        }}
-        onBlur={() => {
-          isFocused.current = false;
-          if (text === '') {
-            setText(value === null || value === undefined ? '' : String(value));
-          } else {
-            setText(String(Number(text) || 0));
-          }
-        }}
-        placeholder={placeholder}
-        className="cell-input cell-input-num"
       />
-    </td>
+    )}
+    </>
   );
 }
 
@@ -675,41 +789,54 @@ function AutoTextArea({ value, onChange, placeholder, className = "", autoFocus 
   );
 }
 
-function NumCell({ value, onChange }) {
+/**
+ * Ô nhập số dùng chung cho cả dòng mới và dòng đã lưu.
+ *
+ * Khác bản cũ (NumCell/NumInput trùng nhau): khi model kẹp hoặc chuẩn hoá giá trị
+ * thì ô lập tức hiển thị đúng số model đang giữ, kèm `hint` giải thích lý do.
+ */
+function NumberCell({ value, onChange, placeholder, hint = null }) {
   const [text, setText] = useState(value === null || value === undefined ? '' : String(value));
-  const isFocused = useRef(false);
+  const focusedRef = useRef(false);
 
   useEffect(() => {
-    if (!isFocused.current) {
+    if (!focusedRef.current) {
       setText(value === null || value === undefined ? '' : String(value));
     }
   }, [value]);
 
   return (
-    <td className="text-right">
+    <td className="text-right align-top">
       <input
         type="number"
         step="any"
         value={text}
         onFocus={e => {
-          isFocused.current = true;
+          focusedRef.current = true;
           e.target.select();
         }}
         onChange={e => {
-          const val = e.target.value;
-          setText(val);
-          onChange(val === '' ? 0 : Number(val));
-        }}
-        onBlur={() => {
-          isFocused.current = false;
-          if (text === '') {
-            setText(value === null || value === undefined ? '' : String(value));
-          } else {
-            setText(String(Number(text) || 0));
+          const raw = e.target.value;
+          if (raw === '') {
+            setText('');
+            onChange(0);
+            return;
+          }
+          setText(raw);
+          const parsed = Number(raw);
+          const accepted = onChange(Number.isFinite(parsed) ? parsed : 0);
+          if (accepted !== undefined && accepted !== null && Number(raw) !== Number(accepted)) {
+            setText(String(accepted));
           }
         }}
+        onBlur={() => {
+          focusedRef.current = false;
+          setText(value === null || value === undefined ? '' : String(value));
+        }}
+        placeholder={placeholder}
         className="cell-input cell-input-num"
       />
+      {hint}
     </td>
   );
 }

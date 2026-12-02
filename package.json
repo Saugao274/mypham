@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "node --test test/*.test.mjs",
+    "verify": "node --test test/*.test.mjs && next build",
     "lint": "next lint"
   },
   "dependencies": {

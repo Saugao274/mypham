@@ -1,5 +1,7 @@
 'use client';
 import { useState } from 'react';
+import { useToast } from '@/components/ui/ToastProvider';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
 
@@ -73,9 +75,11 @@ export default function YearlyTable({ data, loading, onReload }) {
 }
 
 function Row({ row, isExpanded, onToggle, onReload }) {
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [newPurchase, setNewPurchase] = useState({ supplier: '', date: '', amount: 0 });
   const [saving, setSaving] = useState(false);
+  const [pendingDeleteIdx, setPendingDeleteIdx] = useState(null);
 
   async function handleSavePurchase(purchasesToSave) {
     setSaving(true);
@@ -90,7 +94,7 @@ function Row({ row, isExpanded, onToggle, onReload }) {
         setNewPurchase({ supplier: '', date: '', amount: 0 });
         onReload();
       } else {
-        alert('Lỗi lưu nhập hàng');
+        toast.error('Không lưu được đợt nhập hàng.');
       }
     } finally {
       setSaving(false);
@@ -99,7 +103,7 @@ function Row({ row, isExpanded, onToggle, onReload }) {
 
   function addPurchase() {
     if (!newPurchase.supplier.trim() || newPurchase.amount <= 0) {
-      alert('Vui lòng nhập tên chỗ nhập hàng và số tiền > 0');
+      toast.info('Nhập tên chỗ nhập hàng và số tiền lớn hơn 0.');
       return;
     }
     const updated = [...(row.purchases || []), newPurchase];
@@ -107,9 +111,14 @@ function Row({ row, isExpanded, onToggle, onReload }) {
   }
 
   function deletePurchase(idx) {
-    if (!confirm('Bạn có chắc muốn xóa đợt nhập hàng này?')) return;
+    setPendingDeleteIdx(idx);
+  }
+
+  function confirmDeletePurchase() {
+    if (pendingDeleteIdx === null) return;
     const updated = [...(row.purchases || [])];
-    updated.splice(idx, 1);
+    updated.splice(pendingDeleteIdx, 1);
+    setPendingDeleteIdx(null);
     handleSavePurchase(updated);
   }
 
@@ -160,7 +169,16 @@ function Row({ row, isExpanded, onToggle, onReload }) {
                         <td className="p-2 text-slate-500">{p.date || '-'}</td>
                         <td className="p-2 text-right font-semibold text-amber-600">{fmt(p.amount)}</td>
                         <td className="p-2 text-center">
-                          <button onClick={() => deletePurchase(idx)} disabled={saving} className="text-slate-400 hover:text-red-500 p-1">✕</button>
+                          <button
+                            type="button"
+                            onClick={() => deletePurchase(idx)}
+                            disabled={saving}
+                            className="icon-btn-danger"
+                            aria-label={`Xoá đợt nhập ${p.supplier || idx + 1}`}
+                            title="Xoá đợt nhập"
+                          >
+                            ✕
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -170,19 +188,30 @@ function Row({ row, isExpanded, onToggle, onReload }) {
                 <div className="text-xs text-slate-500 italic mb-2">Chưa có đợt nhập hàng nào trong tháng này.</div>
               )}
 
+              <ConfirmDialog
+                open={pendingDeleteIdx !== null}
+                title="Xoá đợt nhập hàng"
+                message="Bạn có chắc muốn xoá đợt nhập hàng này? Không hoàn tác được."
+                confirmLabel="Xoá"
+                danger
+                busy={saving}
+                onConfirm={confirmDeletePurchase}
+                onCancel={() => { if (!saving) setPendingDeleteIdx(null); }}
+              />
+
               {adding && (
                 <div className="mt-3 bg-white p-3 border border-brand-200 rounded-md shadow-sm">
                   <div className="flex flex-wrap md:flex-nowrap gap-2 items-end">
                     <div className="flex-1 min-w-[150px]">
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">Chỗ nhập hàng</label>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">Chỗ nhập hàng</label>
                       <input type="text" value={newPurchase.supplier} onChange={e => setNewPurchase({...newPurchase, supplier: e.target.value})} placeholder="VD: Công ty A" className="w-full text-sm border rounded px-2 py-1.5 outline-none focus:border-brand-500" />
                     </div>
                     <div className="w-[120px]">
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">Ngày (tùy chọn)</label>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">Ngày (tùy chọn)</label>
                       <input type="text" value={newPurchase.date} onChange={e => setNewPurchase({...newPurchase, date: e.target.value})} placeholder="DD/MM" className="w-full text-sm border rounded px-2 py-1.5 outline-none focus:border-brand-500" />
                     </div>
                     <div className="w-[140px]">
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">Số tiền nhập</label>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">Số tiền nhập</label>
                       <input 
                         type="text" 
                         value={newPurchase.amount ? newPurchase.amount.toLocaleString('vi-VN') : ''} 

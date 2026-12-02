@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
+import { useToast } from '@/components/ui/ToastProvider';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
 const fmtMoney = n => (n || n === 0) ? (Number(n) * 1000).toLocaleString('vi-VN') : '';
@@ -15,6 +17,10 @@ export default function CustomersPage() {
   const [filterMonth, setFilterMonth] = useState('all');
   const [hideDiscount, setHideDiscount] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
+  const [transferConfirm, setTransferConfirm] = useState(null);
+  const [internal, setInternal] = useState(null);
+  const [legacy, setLegacy] = useState(false);
+  const toast = useToast();
   
   const { monthId: globalMonthId, months, reload: reloadMonths } = useCurrentMonth();
 
@@ -22,30 +28,34 @@ export default function CustomersPage() {
     if (!selectedCustomer) return;
     const targetMonth = filterMonth !== 'all' ? filterMonth : globalMonthId;
     if (!targetMonth) {
-      alert('Vui lòng chọn hoặc tạo một tháng trước khi ghi nợ!');
+      toast.error('Vui lòng chọn hoặc tạo một tháng trước khi ghi nợ.');
       return;
     }
-    
-    setIsTransferring(true);
+
+    let message = `Chuyển khách "${selectedCustomer.name}" với số nợ ${fmtMoney(selectedCustomer.totalSpent)} ₫ vào sổ nợ?`;
+
     try {
-      // Check for duplicate
       const checkRes = await fetch(`/api/debts?monthId=${targetMonth}`);
       if (checkRes.ok) {
         const debts = await checkRes.json();
-        const existing = debts.find(d => d.khach.toLowerCase() === selectedCustomer.name.toLowerCase());
+        const existing = debts.find(d => (d.khach || '').toLowerCase() === selectedCustomer.name.toLowerCase());
         if (existing) {
-          if (!confirm(`⚠️ Khách hàng "${selectedCustomer.name}" ĐÃ CÓ trong sổ nợ tháng này (số tiền ${fmtMoney(existing.soTien)} ₫). Bạn có chắc chắn muốn tạo THÊM 1 khoản nợ nữa không?`)) {
-            setIsTransferring(false);
-            return;
-          }
+          message = `Khách "${selectedCustomer.name}" ĐÃ CÓ trong sổ nợ tháng này (${fmtMoney(existing.soTien)} ₫).\nVẫn tạo thêm một khoản nợ nữa?`;
         }
       }
+    } catch {
+      // Không chặn luồng chuyển nợ chỉ vì bước kiểm tra trùng lỗi mạng.
+    }
 
-      if (!confirm(`Chuyển khách hàng "${selectedCustomer.name}" với số nợ ${fmtMoney(selectedCustomer.totalSpent)} ₫ vào sổ nợ?`)) {
-        setIsTransferring(false);
-        return;
-      }
+    setTransferConfirm({ message, targetMonth });
+  };
 
+  const doTransferToDebt = async () => {
+    if (!transferConfirm || !selectedCustomer) return;
+    const { targetMonth } = transferConfirm;
+
+    setIsTransferring(true);
+    try {
       const targetMonthDoc = months.find(m => m._id === targetMonth);
       const noTuLabel = targetMonthDoc ? targetMonthDoc.label : '';
 
@@ -58,20 +68,20 @@ export default function CustomersPage() {
           soTien: selectedCustomer.totalSpent,
           daThanhToan: 0,
           noTu: noTuLabel,
-          dienGiai: 'Chuyển từ Thống kê khách hàng'
-        })
+          dienGiai: 'Chuyển từ Thống kê khách hàng',
+        }),
       });
       if (res.ok) {
-        alert('Đã chuyển thành công vào Sổ Nợ!');
+        toast.success('Đã chuyển vào Sổ Nợ.');
       } else {
         const data = await res.json();
-        alert('Lỗi: ' + (data.error || 'Không thể chuyển'));
+        toast.error(data.error || 'Không thể chuyển vào sổ nợ.');
       }
-    } catch (err) {
-      console.error(err);
-      alert('Lỗi mạng, vui lòng thử lại!');
+    } catch {
+      toast.error('Lỗi mạng, vui lòng thử lại.');
     } finally {
       setIsTransferring(false);
+      setTransferConfirm(null);
     }
   };
 
@@ -81,11 +91,14 @@ export default function CustomersPage() {
     fetch(`/api/customers?t=${Date.now()}&monthId=${filterMonth}`)
       .then(r => r.json())
       .then(data => {
-        setCustomers(Array.isArray(data) ? data : []);
+        // Shape mới: { customers, internal, legacy }
+        const list = Array.isArray(data) ? data : (data?.customers || []);
+        setCustomers(list);
+        setInternal(Array.isArray(data) ? null : (data?.internal || null));
+        setLegacy(Boolean(data?.legacy));
         setLoading(false);
-        // If the selected customer is no longer in the list (or has updated totals), update it
         if (selectedCustomer) {
-          const updated = (Array.isArray(data) ? data : []).find(c => c.name === selectedCustomer.name);
+          const updated = list.find(c => c._id === selectedCustomer._id || c.name === selectedCustomer.name);
           setSelectedCustomer(updated || null);
         }
       })
@@ -101,15 +114,32 @@ export default function CustomersPage() {
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row flex-wrap justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
             <span>👥</span> Thống kê Khách hàng
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Dữ liệu được trích xuất tự động từ cột "Diễn giải" của các sản phẩm.
+          <p className="text-sm text-slate-600 mt-1">
+            Từ tên khách ghi trong bảng sản phẩm. Chỉ <b>Bán</b> mới tính vào chi tiêu của khách — Tặng và Chi nội bộ không tính.
           </p>
+          <a href="/dashboard/customers/merge" className="inline-block mt-2 text-sm font-semibold text-brand-700 underline">
+            Gộp / tách tên khách →
+          </a>
         </div>
+
+        {legacy && (
+          <div className="mt-3 w-full text-sm bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2">
+            Tháng này còn dữ liệu <b>chưa chuyển đổi</b> (đọc từ cột Diễn giải) — tên khách có thể chưa gộp đúng. Vào{' '}
+            <a href="/dashboard/customers/migrate" className="underline font-semibold">chuyển đổi dữ liệu cũ</a> để duyệt.
+          </div>
+        )}
+
+        {internal && internal.totalQty > 0 && (
+          <div className="mt-3 w-full text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700">
+            <b>Chi nội bộ:</b> {internal.totalQty} sản phẩm · giá vốn {fmtMoney(internal.totalCost)} ₫
+            <span className="text-slate-500"> — tính vào thống kê của shop, không tính cho khách.</span>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <button 
             onClick={() => setHideDiscount(!hideDiscount)}
@@ -153,20 +183,22 @@ export default function CustomersPage() {
                 {filtered.map((c, idx) => {
                   const isSelected = selectedCustomer?.name === c.name;
                   return (
-                    <div 
+                    <button
                       key={idx}
+                      type="button"
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedCustomer(c)}
-                      className={`p-3 rounded-lg cursor-pointer transition-colors flex justify-between items-center ${
+                      className={`w-full text-left p-3 rounded-lg cursor-pointer transition-colors flex justify-between items-center ${
                         isSelected ? 'bg-brand-50 border border-brand-200' : 'hover:bg-slate-50 border border-transparent'
                       }`}
                     >
-                      <span className={`font-medium ${isSelected ? 'text-brand-700' : 'text-slate-700'}`}>
+                      <span className={`font-medium ${isSelected ? 'text-brand-800' : 'text-slate-700'}`}>
                         {c.name}
                       </span>
-                      <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2 py-1 rounded-full">
+                      <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-1 rounded-full">
                         {fmtMoney(c.totalSpent)}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -212,7 +244,7 @@ export default function CustomersPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {selectedCustomer.purchases.map((p, i) => {
-                      const isGift = p.total === 0;
+                      const isGift = p.isGift ?? (p.total === 0);
                       const hideGiftValue = hideDiscount && isGift;
                       return (
                         <tr key={i} className="hover:bg-slate-50">
@@ -227,7 +259,7 @@ export default function CustomersPage() {
                           </td>
                           <td className="p-4 text-slate-500">
                             {p.monthLabel}
-                            {p.date && <div className="text-xs text-slate-400">Ngày: {p.date}</div>}
+                            {p.date && <div className="text-xs text-slate-500">Ngày: {p.date}</div>}
                           </td>
                           <td className="p-4 text-right font-medium text-slate-700">{fmt(p.qty)}</td>
                           <td className="p-4 text-right text-slate-600">
@@ -251,13 +283,23 @@ export default function CustomersPage() {
               </div>
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-xl shadow-sm h-full min-h-[600px] flex flex-col items-center justify-center text-slate-400">
+            <div className="bg-white border border-slate-200 rounded-xl shadow-sm h-full min-h-[600px] flex flex-col items-center justify-center text-slate-500">
               <span className="text-5xl mb-4">👈</span>
               <p>Chọn một khách hàng ở danh sách bên trái để xem chi tiết.</p>
             </div>
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(transferConfirm)}
+        title="Ghi vào Sổ Nợ"
+        message={transferConfirm?.message || ''}
+        confirmLabel="Chuyển"
+        busy={isTransferring}
+        onConfirm={doTransferToDebt}
+        onCancel={() => { if (!isTransferring) setTransferConfirm(null); }}
+      />
     </div>
   );
 }

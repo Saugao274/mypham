@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Product from '@/models/Product';
 import { logActivity } from '@/lib/activityLogger';
+import { sanitizeEntries, entriesToDienGiai } from '@/lib/dienGiaiEntries';
+import { attachCustomerIds } from '@/lib/attachCustomerIds';
 
 export async function GET(req) {
   await connectDB();
@@ -28,6 +30,12 @@ export async function POST(req) {
       if (item.slCon === undefined || item.slCon === null || item.slCon === '') {
         item.slCon = item.sl || 0;
       }
+      const v = sanitizeEntries(item.entries);
+      if (!v.ok) continue; // bỏ dòng rác, không làm hỏng cả lô
+      if (v.value) {
+        item.entries = await attachCustomerIds(v.value);
+        item.dienGiai = entriesToDienGiai(item.entries);
+      }
       const last = await Product.findOne({ monthId: item.monthId, categoryKey: item.categoryKey }).sort({ order: -1 });
       const order = (last?.order || 0) + 1;
       const p = await Product.create({ ...item, order });
@@ -48,6 +56,19 @@ export async function POST(req) {
   // Nếu chưa có slCon thì mặc định = sl (mới nhập vào)
   if (body.slCon === undefined || body.slCon === null || body.slCon === '') {
     body.slCon = body.sl || 0;
+  }
+
+  if ('entries' in body) {
+    const v = sanitizeEntries(body.entries);
+    if (!v.ok) {
+      return NextResponse.json(
+        { error: `entries không hợp lệ${v.index !== undefined ? ` ở dòng ${v.index + 1}` : ''}: ${v.error}` },
+        { status: 400 }
+      );
+    }
+    body.entries = v.value || [];
+    body.entries = await attachCustomerIds(body.entries);
+    body.dienGiai = entriesToDienGiai(body.entries);
   }
   const last = await Product.findOne({ monthId: body.monthId, categoryKey: body.categoryKey }).sort({ order: -1 });
   const order = (last?.order || 0) + 1;

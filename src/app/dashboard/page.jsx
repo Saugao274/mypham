@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useCurrentMonth } from '@/lib/useCurrentMonth';
+import EmptyState from '@/components/ui/EmptyState';
 
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
 
@@ -30,12 +31,21 @@ export default function DashboardPage() {
   }, [monthId]);
 
   if (!months.length) {
-    return <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-      <div className="text-lg font-semibold mb-1">Chưa có dữ liệu</div>
-      <p className="text-sm text-slate-500">
-        Hãy vào <a href="/dashboard/manage" className="text-brand-600 hover:underline">Tháng / Nhập / Xuất</a> để tạo tháng đầu tiên hoặc nhập từ file Excel/Google Sheet.
-      </p>
-    </div>;
+    return (
+      <EmptyState
+        icon="📭"
+        title="Chưa có dữ liệu"
+        description={
+          <>
+            Vào{' '}
+            <a href="/dashboard/manage" className="text-brand-700 font-medium hover:underline">
+              Tháng &amp; dữ liệu
+            </a>{' '}
+            để tạo tháng đầu tiên hoặc nhập từ file Excel / Google Sheet.
+          </>
+        }
+      />
+    );
   }
 
   const currentLabel = months.find(m => m._id === monthId)?.label || '';
@@ -90,7 +100,7 @@ export default function DashboardPage() {
         <div className="p-3 border-b border-slate-100">
           <h2 className="font-semibold text-brand-700">Chi tiết theo danh mục</h2>
         </div>
-        <div className="scroll-x height:max-content">
+        <div className="scroll-x">
           <table className="tbl">
             <thead>
               <tr>
@@ -104,7 +114,7 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan="7" className="text-center py-6 text-slate-400">Đang tải…</td></tr>}
+              {loading && <tr><td colSpan="7" className="text-center py-6 text-slate-500">Đang tải…</td></tr>}
               {!loading && data?.rows.map(r => (
                 <tr key={r.key}>
                   <td>{r.tt}</td>
@@ -152,7 +162,7 @@ export default function DashboardPage() {
                   <span className="font-bold text-slate-700">{log.targetName || 'Sản phẩm/Nợ'}</span>
                   <span className="text-slate-500 truncate">{log.details}</span>
                 </div>
-                <span className="text-[11px] text-slate-400 shrink-0">
+                <span className="text-xs text-slate-500 shrink-0">
                   {new Date(log.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>

@@ -1,0 +1,32 @@
+[
+  {
+    "name": "dòng thường, không giảm giá",
+    "product": { "ten": "SP 1", "sl": 10, "slCon": 6, "slBan": 3, "slChi": 1, "giaMua": 50, "giaBan": 90, "giamCuoc": 0, "dienGiai": "" },
+    "expected": { "tongVon": 500, "vonCon": 300, "tongBan": 270, "tongLai": 120, "tongChi": 50 }
+  },
+  {
+    "name": "giảm giá ghi trong Diễn giải",
+    "product": { "ten": "SP 2", "sl": 10, "slCon": 5, "slBan": 4, "slChi": 1, "giaMua": 50, "giaBan": 90, "giamCuoc": 0, "dienGiai": "Lan -20" },
+    "expected": { "tongVon": 500, "vonCon": 250, "tongBan": 340, "tongLai": 140, "tongChi": 50 }
+  },
+  {
+    "name": "hàng tặng",
+    "product": { "ten": "SP 3", "sl": 10, "slCon": 6, "slBan": 4, "slChi": 0, "giaMua": 50, "giaBan": 90, "giamCuoc": 0, "dienGiai": "Hoa tặng 2" },
+    "expected": { "tongVon": 500, "vonCon": 300, "tongBan": 180, "tongLai": -20, "tongChi": 0 }
+  },
+  {
+    "name": "tặng + giảm giá + giảm cước",
+    "product": { "ten": "SP 4", "sl": 10, "slCon": 4, "slBan": 5, "slChi": 1, "giaMua": 50, "giaBan": 90, "giamCuoc": 15, "dienGiai": "Mai tặng 1, -20" },
+    "expected": { "tongVon": 500, "vonCon": 200, "tongBan": 340, "tongLai": 75, "tongChi": 50 }
+  },
+  {
+    "name": "carry-over: chưa bán gì",
+    "product": { "ten": "SP 5", "sl": 7, "slCon": 7, "slBan": 0, "slChi": 0, "giaMua": 50, "giaBan": 90, "giamCuoc": 0, "dienGiai": "" },
+    "expected": { "tongVon": 350, "vonCon": 350, "tongBan": 0, "tongLai": 0, "tongChi": 0 }
+  },
+  {
+    "name": "dòng import thiếu cột SL (sl = 0 nhưng còn hàng)",
+    "product": { "ten": "SP 6", "sl": 0, "slCon": 4, "slBan": 1, "slChi": 0, "giaMua": 50, "giaBan": 90, "giamCuoc": 0, "dienGiai": "" },
+    "expected": { "tongVon": 0, "vonCon": 200, "tongBan": 90, "tongLai": 40, "tongChi": 0 }
+  }
+]
