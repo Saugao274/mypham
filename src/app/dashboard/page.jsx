@@ -55,11 +55,12 @@ export default function DashboardPage() {
       <h1 className="text-xl md:text-2xl font-bold text-slate-800">Tổng hợp — {currentLabel}</h1>
 
       {data && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 md:gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-2 md:gap-3">
           <Stat label="Tổng vốn"       value={data.total.tongVon} />
           <Stat label="Vốn còn"        value={data.total.vonCon} color="slate" />
           <Stat label="Tổng tiền bán"  value={data.total.tongBan} color="blue" />
           <Stat label="Tổng lãi"       value={data.total.tongLai} color="green" />
+          <Stat label="Tổng tặng"      value={data.total.tongTang} color="amber" />
           <Stat label="Tổng chi"       value={data.total.tongChi} color="red" />
           <Stat label="Tổng nợ"        value={data.total.tongNo}  color="amber" />
         </div>
@@ -109,12 +110,13 @@ export default function DashboardPage() {
                 <th className="text-right">Tổng vốn</th>
                 <th className="text-right">Tổng tiền bán</th>
                 <th className="text-right">Tổng lãi</th>
+                <th className="text-right">Tổng tặng</th>
                 <th className="text-right">Tổng chi</th>
                 <th className="text-right">Vốn còn</th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan="7" className="text-center py-6 text-slate-500">Đang tải…</td></tr>}
+              {loading && <tr><td colSpan="8" className="text-center py-6 text-slate-500">Đang tải…</td></tr>}
               {!loading && data?.rows.map(r => (
                 <tr key={r.key}>
                   <td>{r.tt}</td>
@@ -122,6 +124,7 @@ export default function DashboardPage() {
                   <td className="text-right">{fmt(r.tongVon)}</td>
                   <td className="text-right">{fmt(r.tongBan)}</td>
                   <td className={`text-right font-medium ${r.tongLai >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(r.tongLai)}</td>
+                  <td className="text-right text-amber-700">{fmt(r.tongTang)}</td>
                   <td className="text-right text-red-700">{fmt(r.tongChi)}</td>
                   <td className="text-right">{fmt(r.vonCon)}</td>
                 </tr>
@@ -135,6 +138,7 @@ export default function DashboardPage() {
                   <td className="text-right">{fmt(data.total.tongVon)}</td>
                   <td className="text-right">{fmt(data.total.tongBan)}</td>
                   <td className="text-right text-green-700">{fmt(data.total.tongLai)}</td>
+                  <td className="text-right text-amber-700">{fmt(data.total.tongTang)}</td>
                   <td className="text-right text-red-700">{fmt(data.total.tongChi)}</td>
                   <td className="text-right">{fmt(data.total.vonCon)}</td>
                 </tr>

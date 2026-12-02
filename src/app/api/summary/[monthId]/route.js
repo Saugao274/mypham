@@ -45,7 +45,7 @@ export async function GET(_req, { params }) {
   const alerts = [];
 
   const rows = CATEGORIES.map((cat, i) => {
-    let tongVon = 0, tongBan = 0, tongLai = 0, tongChi = 0, vonCon = 0;
+    let tongVon = 0, tongBan = 0, tongLai = 0, tongChi = 0, tongTang = 0, vonCon = 0;
     for (const p of products) {
       if (p.categoryKey !== cat.key) continue;
       const c = computeProductTotals(p);
@@ -55,6 +55,7 @@ export async function GET(_req, { params }) {
       tongBan += c.tongBan;
       tongLai += c.tongLai;
       tongChi += c.tongChi;
+      tongTang += c.tongTang;
       vonCon  += c.vonCon;
 
       const remain = getMonthsRemaining(p.date);
@@ -78,6 +79,7 @@ export async function GET(_req, { params }) {
       tongBan: round2(tongBan),
       tongLai: round2(tongLai),
       tongChi: round2(tongChi),
+      tongTang: round2(tongTang),
       vonCon: round2(vonCon),
     };
   });
@@ -87,8 +89,9 @@ export async function GET(_req, { params }) {
     tongBan: acc.tongBan + r.tongBan,
     tongLai: acc.tongLai + r.tongLai,
     tongChi: acc.tongChi + r.tongChi,
+    tongTang: acc.tongTang + r.tongTang,
     vonCon:  acc.vonCon  + r.vonCon,
-  }), { tongVon: 0, tongBan: 0, tongLai: 0, tongChi: 0, vonCon: 0 });
+  }), { tongVon: 0, tongBan: 0, tongLai: 0, tongChi: 0, tongTang: 0, vonCon: 0 });
 
   const tongNo = debts.reduce((s, d) => s + ((d.soTien || 0) - (d.daThanhToan || 0)), 0);
   
@@ -107,6 +110,7 @@ export async function GET(_req, { params }) {
       tongBan: round2(total.tongBan),
       tongLai: round2(total.tongLai - shippingFee), // subtract shippingFee from total profit
       tongChi: round2(total.tongChi),
+      tongTang: round2(total.tongTang),
       vonCon:  round2(total.vonCon),
       tongNo:  round2(tongNo),
     },

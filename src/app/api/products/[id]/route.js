@@ -8,8 +8,8 @@ import { attachCustomerIds } from '@/lib/attachCustomerIds';
 export async function PATCH(req, { params }) {
   await connectDB();
   const body = await req.json();
-  const allowed = ['ten', 'loaiHang', 'sl', 'giaMua', 'giaBan', 'slCon', 'slBan', 'slChi',
-                   'giamCuoc', 'date', 'baoDongMonths', 'dienGiai', 'nhap', 'categoryKey', 'order',
+  const allowed = ['ten', 'loaiHang', 'sl', 'giaMua', 'giaBan', 'slCon', 'slBan', 'slTang', 'slChi',
+                   'date', 'baoDongMonths', 'dienGiai', 'nhap', 'categoryKey', 'order',
                    'entries', 'note'];
   const $set = {};
   for (const k of allowed) if (k in body) $set[k] = body[k];

@@ -26,6 +26,7 @@ export async function GET(req, { params }) {
     let tongBan = 0;
     let tongLai = 0;
     let tongChi = 0;
+    let tongTang = 0;
     let vonCon = 0;
     
     for (const p of products) {
@@ -33,6 +34,7 @@ export async function GET(req, { params }) {
       tongBan += c.tongBan;
       tongLai += c.tongLai;
       tongChi += c.tongChi;
+      tongTang += c.tongTang;
       vonCon += c.vonCon;
     }
     
@@ -55,6 +57,7 @@ export async function GET(req, { params }) {
       tongBan: round2(tongBan),
       tongLai: round2(tongLai),
       tongChi: round2(tongChi),
+      tongTang: round2(tongTang),
       chenhLech: round2(chenhLech),
       vonCon: round2(vonCon),
       tongMua: round2(tongMua),

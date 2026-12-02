@@ -11,8 +11,8 @@ Web quản lý chi tiêu, bán hàng và tồn kho mỹ phẩm, bám sát đúng
   - Tổng hợp (tự tính).
 - ✏️ **Sửa trực tiếp trong bảng** — bấm vào ô là gõ, tự lưu sau 0.5s.
 - ➕ Thêm / xoá sản phẩm và khoản nợ.
-- 🧮 **Các cột tự tính**: Tổng vốn, Vốn còn, Tổng bán, Tổng lãi, Tổng chi, Còn nợ, sheet Tổng hợp (không nhập tay, không lo sai).
-- 🔄 **Carry-over tồn kho**: khi tạo tháng mới có thể chọn "Carry-over từ tháng X" — tất cả sản phẩm và số lượng còn của tháng đó tự động thành tồn đầu tháng mới. `SL bán / SL chi / Diễn giải / Giảm cước` được reset về 0.
+- 🧮 **Các cột tự tính**: Tổng vốn, Vốn còn, Tổng bán, Tổng lãi, Tổng tặng, Tổng chi, Còn nợ, sheet Tổng hợp (không nhập tay, không lo sai).
+- 🔄 **Carry-over tồn kho**: khi tạo tháng mới có thể chọn "Carry-over từ tháng X" — tất cả sản phẩm và số lượng còn của tháng đó tự động thành tồn đầu tháng mới. `SL bán / SL tặng / SL chi / Diễn giải` được reset về 0.
 - ⬆️ **Import** từ file `.xlsx` trong máy **hoặc** link Google Sheet đã chia sẻ công khai.
 - ⬇️ **Export** file `.xlsx` giữ đúng cấu trúc: mỗi danh mục là 1 sheet, có sheet Nợ + Tổng hợp.
 - 📱 **Responsive** — dùng được trên điện thoại, bảng cuộn ngang.
@@ -73,7 +73,7 @@ npm start
 1. **Tháng / Import / Export** → mục "Quản lý tháng".
 2. Chọn tháng + năm mới.
 3. Ở dropdown **"Carry-over tồn kho từ tháng"** chọn tháng gần nhất → **Tạo tháng**.
-4. Sang tab **Sản phẩm** thấy toàn bộ hàng còn ở tháng trước đã có sẵn, `SL bán / SL chi` = 0, sẵn sàng nhập bán mới.
+4. Sang tab **Sản phẩm** thấy toàn bộ hàng còn ở tháng trước đã có sẵn, `SL bán / SL tặng / SL chi` = 0, sẵn sàng nhập bán mới.
 
 ### Import từ Google Sheet
 

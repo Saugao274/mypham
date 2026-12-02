@@ -21,9 +21,9 @@ const ProductSchema = new mongoose.Schema(
     giaMua: { type: Number, default: 0 },
     giaBan: { type: Number, default: 0 },
     slCon: { type: Number, default: 0 },    // Số lượng còn lại
-    slBan: { type: Number, default: 0 },    // Số đã bán
+    slBan: { type: Number, default: 0 },    // Số đã bán (KHÔNG gồm hàng tặng, với dữ liệu mới)
+    slTang: { type: Number, default: 0 },   // Số đã tặng — hàng ra khỏi kho, không thu tiền
     slChi: { type: Number, default: 0 },    // Số đã dùng / chi
-    giamCuoc: { type: Number, default: 0 }, // Giảm giá, trừ cước
 
     date: { type: String, default: '' },    // Giữ dạng chuỗi vì gốc có "3/26", "9/26"
     baoDongMonths: { type: Number, default: 6 }, // Số tháng cảnh báo hết hạn
@@ -68,6 +68,9 @@ ProductSchema.virtual('tongBan').get(function () {
 });
 ProductSchema.virtual('tongChi').get(function () {
   return computeProductTotals(this).tongChi;
+});
+ProductSchema.virtual('tongTang').get(function () {
+  return computeProductTotals(this).tongTang;
 });
 ProductSchema.virtual('tongLai').get(function () {
   return computeProductTotals(this).tongLai;

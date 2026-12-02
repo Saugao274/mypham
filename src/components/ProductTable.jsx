@@ -17,6 +17,14 @@ function entryButtonLabel(dienGiai) {
   return String(dienGiai || '').trim() ? 'Sửa' : '＋ Thêm';
 }
 
+/** Cộng số lượng tặng từ entries — để cột "SL tặng" luôn khớp với popup. */
+function giftQtyFromEntries(entries) {
+  return (Array.isArray(entries) ? entries : []).reduce(
+    (s, e) => (e && e.purpose === 'tang' ? s + (Number(e.qty) || 0) : s),
+    0
+  );
+}
+
 function suggestCategory(name, items) {
   if (!name || !items || !items.length) return "";
   const lowerName = name.toLowerCase().trim();
@@ -148,7 +156,7 @@ export default function ProductTable({ monthId, category, items, loading, onChan
   function makeEmpty() {
     return {
       ten: '', loaiHang: '', sl: 0, giaMua: 0, giaBan: 0, slCon: '',
-      slBan: 0, slChi: 0, giamCuoc: 0, date: '', baoDongMonths: 12, dienGiai: '', nhap: '',
+      slBan: 0, slTang: 0, slChi: 0, date: '', baoDongMonths: 12, dienGiai: '', nhap: '',
       note: '', entries: [],
     };
   }
@@ -224,8 +232,9 @@ export default function ProductTable({ monthId, category, items, loading, onChan
     const c = computeProductTotals(p);
     acc.tongVon += c.tongVon; acc.vonCon += c.vonCon;
     acc.tongBan += c.tongBan; acc.tongLai += c.tongLai; acc.tongChi += c.tongChi;
+    acc.tongTang += c.tongTang;
     return acc;
-  }, { tongVon: 0, vonCon: 0, tongBan: 0, tongLai: 0, tongChi: 0 });
+  }, { tongVon: 0, vonCon: 0, tongBan: 0, tongLai: 0, tongChi: 0, tongTang: 0 });
 
   async function confirmDelete() {
     if (!pendingDelete) return;
@@ -244,9 +253,9 @@ export default function ProductTable({ monthId, category, items, loading, onChan
   }
 
   const showLoai = category?.hasLoaiHang;
-  // +10 = số cột cố định (TT, Tên, SL, Giá mua, SL còn, Giá bán, SL bán, SL chi, Date, nút xoá)
-  // nhóm phụ (Báo động, Diễn giải, Ghi chú, Giảm/Tặng, Nhập) tách riêng để ẩn/hiện.
-  const totalCols = (showLoai ? 1 : 0) + (showCalculated ? 5 : 0) + (hideExtra ? 0 : 5) + 10;
+  // +11 = số cột cố định (TT, Tên, SL, Giá mua, SL còn, Giá bán, SL bán, SL tặng, SL chi, Date, nút xoá)
+  // nhóm phụ (Báo động, Diễn giải, Ghi chú, Nhập) tách riêng để ẩn/hiện.
+  const totalCols = (showLoai ? 1 : 0) + (showCalculated ? 6 : 0) + (hideExtra ? 0 : 4) + 11;
 
   function renderTh(k, label, className = '') {
     return (
@@ -287,7 +296,7 @@ export default function ProductTable({ monthId, category, items, loading, onChan
                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
             }`}
             onClick={toggleHideExtra}
-            title="Ẩn/hiện các cột: Báo động, Diễn giải, Giảm/Tặng, Nhập"
+            title="Ẩn/hiện các cột: Báo động, Diễn giải, Ghi chú, Nhập"
           >
             {hideExtra ? '👁️ Hiện lại cột phụ' : '🕶️ Ẩn cột phụ (Báo động, Diễn giải...)'}
           </button>
@@ -319,13 +328,14 @@ export default function ProductTable({ monthId, category, items, loading, onChan
               {renderTh('slBan', 'SL bán', 'text-right min-w-[70px]')}
               {showCalculated && <th className="text-right bg-slate-50 min-w-[90px]">Tổng bán</th>}
               {showCalculated && <th className="text-right bg-slate-50 min-w-[90px]">Tổng lãi</th>}
+              {renderTh('slTang', 'SL tặng', 'text-right min-w-[70px]')}
+              {showCalculated && <th className="text-right bg-slate-50 min-w-[90px]">Tổng tặng</th>}
               {renderTh('slChi', 'SL chi', 'text-right min-w-[70px]')}
               {showCalculated && <th className="text-right bg-slate-50 min-w-[90px]">Tổng chi</th>}
               {renderTh('date', 'Date', 'min-w-[80px]')}
               {!hideExtra && renderTh('baoDongMonths', 'Báo động', 'text-center min-w-[70px] text-xs leading-tight')}
               {!hideExtra && renderTh('dienGiai', 'Diễn giải', 'min-w-[160px]')}
               {!hideExtra && renderTh('note', 'Ghi chú', 'min-w-[140px]')}
-              {!hideExtra && renderTh('giamCuoc', 'Giảm/Tặng', 'text-right min-w-[80px]')}
               {!hideExtra && renderTh('nhap', 'Nhập', 'min-w-[100px]')}
               <th></th>
             </tr>
@@ -342,13 +352,14 @@ export default function ProductTable({ monthId, category, items, loading, onChan
               <td className="px-1 py-1">{renderFilter('slBan')}</td>
               {showCalculated && <td className="bg-slate-50"></td>}
               {showCalculated && <td className="bg-slate-50"></td>}
+              <td className="px-1 py-1">{renderFilter('slTang')}</td>
+              {showCalculated && <td className="bg-slate-50"></td>}
               <td className="px-1 py-1">{renderFilter('slChi')}</td>
               {showCalculated && <td className="bg-slate-50"></td>}
               <td className="px-1 py-1">{renderFilter('date')}</td>
               {!hideExtra && <td></td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('dienGiai')}</td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('note')}</td>}
-              {!hideExtra && <td className="px-1 py-1">{renderFilter('giamCuoc')}</td>}
               {!hideExtra && <td className="px-1 py-1">{renderFilter('nhap')}</td>}
               <td></td>
             </tr>
@@ -378,8 +389,10 @@ export default function ProductTable({ monthId, category, items, loading, onChan
                 {showCalculated && <td className="text-right">{fmt(totals.tongBan)}</td>}
                 {showCalculated && <td className="text-right text-green-700">{fmt(totals.tongLai)}</td>}
                 <td></td>
+                {showCalculated && <td className="text-right text-amber-700">{fmt(totals.tongTang)}</td>}
+                <td></td>
                 {showCalculated && <td className="text-right text-red-700">{fmt(totals.tongChi)}</td>}
-                <td colSpan={hideExtra ? 2 : 7}></td>
+                <td colSpan={hideExtra ? 2 : 6}></td>
               </tr>
             </tfoot>
           )}
@@ -434,7 +447,7 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
   const upd = (k, v) => {
     // applyProductEdit là hàm thuần; toàn bộ tính toán dồn về đó.
     let next = applyProductEdit(rowRef.current, k, v);
-    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v) };
+    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v), slTang: giftQtyFromEntries(v) };
     if (k === 'ten' && v && !next.loaiHang) {
       const sug = suggestCategory(v, items);
       if (sug) next = { ...next, loaiHang: sug };
@@ -482,6 +495,8 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
         <NumberCell value={row.slBan} onChange={v => upd('slBan', v)} hint={row._clampField === 'slBan' ? clampHint : null} />
         {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.tongBan)}</td>}
         {showCalculated && <td className={`text-right bg-slate-50 font-medium ${preview.tongLai >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(preview.tongLai)}</td>}
+        <NumberCell value={row.slTang} onChange={v => upd('slTang', v)} hint={row._clampField === 'slTang' ? clampHint : null} />
+        {showCalculated && <td className="text-right bg-slate-50 text-amber-700">{fmt(preview.tongTang)}</td>}
         <NumberCell value={row.slChi} onChange={v => upd('slChi', v)} hint={row._clampField === 'slChi' ? clampHint : null} />
         {showCalculated && <td className="text-right text-slate-400 bg-slate-50">{fmt(preview.tongChi)}</td>}
         <td><input className="cell-input text-center" value={row.date} onChange={e => upd('date', e.target.value)} placeholder="mm/yy" /></td>
@@ -520,7 +535,6 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
           </td>
         )}
         {!hideExtra && <td><AutoTextArea value={row.note} onChange={v => upd('note', v)} placeholder="Ghi chú…" /></td>}
-        {!hideExtra && <NumberCell value={row.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
         {!hideExtra && <td><AutoTextArea value={row.nhap} onChange={v => upd('nhap', v)} /></td>}
         <td>
           <div className="flex gap-1 justify-center">
@@ -533,6 +547,7 @@ function NewRow({ items, row, setRow, showLoai, showCalculated, hideExtra, total
         <EntryEditor
           entries={Array.isArray(row.entries) && row.entries.length > 0 ? row.entries : dienGiaiToEntries(row.dienGiai)}
           slBan={Number(row.slBan) || 0}
+          slTang={Number(row.slTang) || 0}
           slChi={Number(row.slChi) || 0}
           onClose={() => setOpenEntries(false)}
           onSave={(next) => {
@@ -583,9 +598,9 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
   // onRowChange/setTimeout chạy trong lúc render nên update của cha bị rơi).
   function upd(k, v) {
     let next = applyProductEdit(localRef.current, k, v);
-    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v) };
+    if (k === 'entries') next = { ...next, dienGiai: entriesToDienGiai(v), slTang: giftQtyFromEntries(v) };
     localRef.current = next;
-    if (k === 'sl' || k === 'slBan' || k === 'slChi') qtyEditedRef.current = true;
+    if (k === 'sl' || k === 'slBan' || k === 'slTang' || k === 'slChi') qtyEditedRef.current = true;
     if (k === 'slCon') qtyEditedRef.current = false;
     setLocal(next);
     if (onRowChange) onRowChange(product._id, next);
@@ -595,7 +610,7 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
   }
 
   async function patchProduct(next) {
-    const fields = ['ten','loaiHang','sl','giaMua','giaBan','slCon','slBan','slChi','giamCuoc','date','baoDongMonths','dienGiai','nhap','entries','note'];
+    const fields = ['ten','loaiHang','sl','giaMua','giaBan','slCon','slBan','slTang','slChi','date','baoDongMonths','dienGiai','nhap','entries','note'];
     const payload = {};
     for (const f of fields) payload[f] = next[f];
     await fetch(`/api/products/${product._id}`, {
@@ -666,7 +681,7 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
   ) : null;
 
   const hasEntries = Array.isArray(local.entries) && local.entries.length > 0;
-  const rec = hasEntries ? reconcile(local.entries, { slBan: local.slBan, slChi: local.slChi }) : null;
+  const rec = hasEntries ? reconcile(local.entries, { slBan: local.slBan, slTang: local.slTang, slChi: local.slChi }) : null;
 
   return (
     <>
@@ -683,6 +698,8 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
       <NumberCell value={local.slBan} onChange={v => upd('slBan', v)} hint={local._clampField === 'slBan' ? clampHint : null} />
       {showCalculated && <td className="text-right bg-slate-50 text-slate-600">{fmt(derived.tongBan)}</td>}
       {showCalculated && <td className={`text-right bg-slate-50 font-medium ${derived.tongLai >= 0 ? 'text-green-700' : 'text-red-700'}`}>{fmt(derived.tongLai)}</td>}
+      <NumberCell value={local.slTang} onChange={v => upd('slTang', v)} hint={local._clampField === 'slTang' ? clampHint : null} />
+      {showCalculated && <td className="text-right bg-slate-50 text-amber-700">{fmt(derived.tongTang)}</td>}
       <NumberCell value={local.slChi} onChange={v => upd('slChi', v)} hint={local._clampField === 'slChi' ? clampHint : null} />
       {showCalculated && <td className="text-right bg-slate-50 text-red-600">{fmt(derived.tongChi)}</td>}
       <td className="p-1"><input className={dateClass} value={local.date || ''} onChange={e => upd('date', e.target.value)} title={remain !== null ? `Còn ${remain} tháng` : ''} /></td>
@@ -709,9 +726,9 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                         : 'bg-red-50 text-red-800 border-red-300'
                     }`}
-                    title={rec.ok ? 'Khớp SL bán / SL chi' : rec.gaps.map(g => `${g.group}: ${g.actual}/${g.expected}`).join(' · ')}
+                    title={rec.ok ? 'Khớp SL bán / SL tặng / SL chi' : rec.gaps.map(g => `${g.group}: ${g.actual}/${g.expected}`).join(' · ')}
                   >
-                    {rec.ok ? '✓ cân' : `⚠️ lệch ${rec.gaps.map(g => `${g.group === 'ban' ? 'bán' : 'chi'} ${g.actual}/` + g.expected).join(' · ')}`}
+                    {rec.ok ? '✓ cân' : `⚠️ lệch ${rec.gaps.map(g => `${g.group === 'ban' ? 'bán' : g.group === 'tang' ? 'tặng' : 'chi'} ${g.actual}/` + g.expected).join(' · ')}`}
                   </span>
                 )}
               </div>
@@ -735,7 +752,6 @@ function EditableRow({ index, product, showLoai, showCalculated, hideExtra, onCh
         </td>
       )}
       {!hideExtra && <td><AutoTextArea value={local.note || ''} onChange={v => upd('note', v)} placeholder="Ghi chú…" /></td>}
-      {!hideExtra && <NumberCell value={local.giamCuoc} onChange={v => upd('giamCuoc', v)} />}
       {!hideExtra && <td><AutoTextArea value={local.nhap || ''} onChange={v => upd('nhap', v)} /></td>}
       <td className="text-center">
         <button

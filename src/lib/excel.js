@@ -19,8 +19,8 @@ const HEADER_ALIASES = {
   giaBan:   ['giá bán', 'gia ban'],
   slCon:    ['sl còn', 'sl con'],
   slBan:    ['sl bán', 'sl ban'],
+  slTang:   ['sl tặng', 'sl tang', 'tặng', 'tang'],
   slChi:    ['sl chi'],
-  giamCuoc: ['giảm, trừ cước', 'giảm, cước', 'giảm cước', 'giam cuoc', 'giảm trừ cước'],
   date:     ['date', 'ngày'],
   dienGiai: ['diễn giải', 'dien giai'],
   nhap:     ['nhập', 'nhap'],
@@ -108,8 +108,8 @@ export function parseWorkbook(buffer) {
         giaBan:   map.giaBan   !== undefined ? num(r[map.giaBan])   : 0,
         slCon,
         slBan:    map.slBan    !== undefined ? num(r[map.slBan])    : 0,
+        slTang:   map.slTang   !== undefined ? num(r[map.slTang])   : 0,
         slChi:    map.slChi    !== undefined ? num(r[map.slChi])    : 0,
-        giamCuoc: map.giamCuoc !== undefined ? num(r[map.giamCuoc]) : 0,
         date:     map.date     !== undefined ? str(r[map.date])     : '',
         dienGiai: map.dienGiai !== undefined ? str(r[map.dienGiai]) : '',
         nhap:     map.nhap     !== undefined ? str(r[map.nhap])     : '',
@@ -150,13 +150,13 @@ function parseDebtRows(rows, out) {
 
 const PRODUCT_HEADERS_WITH_LOAI = [
   'TT', 'TÊN SP', 'Loại hàng', 'Sl', 'Giá mua', 'Tổng vốn', 'SL còn', 'Vốn còn',
-  'Giá bán', 'Sl bán', 'Tổng bán', 'Tổng lãi', 'Sl chi', 'Tổng chi',
-  'Date', 'Diễn giải', 'Giảm, cước', 'Nhập',
+  'Giá bán', 'Sl bán', 'Tổng bán', 'Tổng lãi', 'Sl tặng', 'Tổng tặng', 'Sl chi', 'Tổng chi',
+  'Date', 'Diễn giải', 'Nhập',
 ];
 const PRODUCT_HEADERS_NO_LOAI = [
   'TT', 'TÊN SP', 'Sl', 'Giá mua', 'Tổng vốn', 'SL còn', 'Vốn còn',
-  'Giá bán', 'Sl bán', 'Tổng bán', 'Tổng lãi', 'Sl chi', 'Tổng chi',
-  'Date', 'Diễn giải', 'Giảm, cước', 'Nhập',
+  'Giá bán', 'Sl bán', 'Tổng bán', 'Tổng lãi', 'Sl tặng', 'Tổng tặng', 'Sl chi', 'Tổng chi',
+  'Date', 'Diễn giải', 'Nhập',
 ];
 
 function computeRow(p) {
@@ -195,15 +195,15 @@ export function buildWorkbook({ label, productsByCat, debts }) {
         data.push([
           tt, p.ten, p.loaiHang || '',
           p.sl || 0, p.giaMua || 0, c.tongVon, p.slCon || 0, c.vonCon,
-          p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slChi || 0, c.tongChi,
-          p.date || '', dienGiaiForExport(p), p.giamCuoc || 0, p.nhap || '',
+          p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slTang || 0, c.tongTang, p.slChi || 0, c.tongChi,
+          p.date || '', dienGiaiForExport(p), p.nhap || '',
         ]);
       } else {
         data.push([
           tt, p.ten,
           p.sl || 0, p.giaMua || 0, c.tongVon, p.slCon || 0, c.vonCon,
-          p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slChi || 0, c.tongChi,
-          p.date || '', dienGiaiForExport(p), p.giamCuoc || 0, p.nhap || '',
+          p.giaBan || 0, p.slBan || 0, c.tongBan, c.tongLai, p.slTang || 0, c.tongTang, p.slChi || 0, c.tongChi,
+          p.date || '', dienGiaiForExport(p), p.nhap || '',
         ]);
       }
     }
@@ -225,22 +225,23 @@ export function buildWorkbook({ label, productsByCat, debts }) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(debtData), 'Nợ');
 
   // Sheet tổng hợp
-  const sumHeaders = ['TT', 'Sản phẩm', 'Tổng vốn', 'Tổng tiền bán', 'Tổng lãi', 'Tổng chi', 'Vốn còn', 'Tổng nợ'];
+  const sumHeaders = ['TT', 'Sản phẩm', 'Tổng vốn', 'Tổng tiền bán', 'Tổng lãi', 'Tổng tặng', 'Tổng chi', 'Vốn còn', 'Tổng nợ'];
   const sumData = [sumHeaders];
-  let totV = 0, totB = 0, totL = 0, totC = 0, totVC = 0;
+  let totV = 0, totB = 0, totL = 0, totT = 0, totC = 0, totVC = 0;
   CATEGORIES.forEach((cat, i) => {
     const list = productsByCat[cat.key] || [];
-    let v = 0, b = 0, l = 0, ch = 0, vc = 0;
+    let v = 0, b = 0, l = 0, t = 0, ch = 0, vc = 0;
     for (const p of list) {
       const c = computeRow(p);
-      v += c.tongVon; b += c.tongBan; l += c.tongLai; ch += c.tongChi; vc += c.vonCon;
+      v += c.tongVon; b += c.tongBan; l += c.tongLai;
+      t += c.tongTang; ch += c.tongChi; vc += c.vonCon;
     }
-    v = round2(v); b = round2(b); l = round2(l); ch = round2(ch); vc = round2(vc);
-    totV += v; totB += b; totL += l; totC += ch; totVC += vc;
-    sumData.push([i + 1, cat.name, v, b, l, ch, vc, '']);
+    v = round2(v); b = round2(b); l = round2(l); t = round2(t); ch = round2(ch); vc = round2(vc);
+    totV += v; totB += b; totL += l; totT += t; totC += ch; totVC += vc;
+    sumData.push([i + 1, cat.name, v, b, l, t, ch, vc, '']);
   });
   const totalDebt = (debts || []).reduce((s, d) => s + ((d.soTien || 0) - (d.daThanhToan || 0)), 0);
-  sumData.push(['#', 'Tổng', round2(totV), round2(totB), round2(totL), round2(totC), round2(totVC), round2(totalDebt)]);
+  sumData.push(['#', 'Tổng', round2(totV), round2(totB), round2(totL), round2(totT), round2(totC), round2(totVC), round2(totalDebt)]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sumData), 'Tổng hợp');
 
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });

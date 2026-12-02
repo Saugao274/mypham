@@ -18,9 +18,27 @@ const fixtures = JSON.parse(readFileSync(new URL('./fixtures/products.json', imp
 
 for (const f of fixtures) {
   test(`computeProductTotals — ${f.name}`, () => {
-    assert.deepEqual(computeProductTotals(f.product), f.expected);
+    const c = computeProductTotals(f.product);
+    // So từng khoản để fixture cũ không phải biết tới các cột mới.
+    for (const [k, v] of Object.entries(f.expected)) {
+      assert.equal(c[k], v, `${k} — ${f.name}`);
+    }
+    assert.equal(typeof c.tongTang, 'number', 'luôn có tongTang');
   });
 }
+
+test('tongTang tính tiền vốn của hàng tặng (dòng cũ, đọc từ Diễn giải)', () => {
+  const p = { sl: 10, slCon: 6, slBan: 4, slChi: 0, giaMua: 50, giaBan: 90, dienGiai: 'Hoa tặng 2' };
+  assert.equal(computeProductTotals(p).tongTang, 100); // 2 × 50
+});
+
+test('tongTang cho dòng mới lấy từ cột slTang, không đụng doanh thu', () => {
+  const p = { sl: 10, slCon: 5, slBan: 4, slTang: 1, slChi: 0, giaMua: 50, giaBan: 90 };
+  const c = computeProductTotals(p);
+  assert.equal(c.tongBan, 360);   // 4 × 90, hàng tặng không tính
+  assert.equal(c.tongTang, 50);   // 1 × 50
+  assert.equal(c.tongLai, 110);   // 360 − (4+1)×50
+});
 
 // ---------- 2. Một nguồn công thức: bảng sản phẩm == file Excel export ----------
 
@@ -65,8 +83,8 @@ test('dòng có sl = 0: SL bán bị kẹp về 0 nhưng có cảnh báo', () =>
 });
 
 test('giá trị hợp lệ không bị đánh dấu kẹp', () => {
-  const r = clampSoldQty({ sl: 10, slBan: 3, slChi: 2 });
-  assert.deepEqual(r, { slBan: 3, slChi: 2, clamped: false, reason: '' });
+  const r = clampSoldQty({ sl: 10, slBan: 3, slTang: 1, slChi: 2 });
+  assert.deepEqual(r, { slBan: 3, slTang: 1, slChi: 2, clamped: false, reason: '' });
 });
 
 // ---------- 4. applyProductEdit: thuần, không ghi đè SL còn ----------
@@ -99,4 +117,58 @@ test('applyProductEdit không mutate dòng gốc', () => {
 test('SL còn gợi ý theo công thức, kẹp >= 0', () => {
   assert.equal(deriveSlCon({ sl: 10, slBan: 3, slChi: 2 }), 5);
   assert.equal(deriveSlCon({ sl: 10, slBan: 9, slChi: 8 }), 0);
+});
+
+// ---------- 5. entries là nguồn tính tiền, chữ "Diễn giải" chỉ là fallback ----------
+
+const baseRow = { sl: 10, slBan: 5, slChi: 0, slCon: 5, giaMua: 10, giaBan: 20 };
+
+// Dòng MỚI: SL bán chỉ là hàng bán thật, tặng đứng riêng.
+const newRow = { ...baseRow, slBan: 4 };
+
+test('có entries: tặng lấy từ mục đích, không phụ thuộc chữ có dấu', () => {
+  const row = {
+    ...newRow,
+    // Chữ cố tình viết không dấu — đúng kiểu người dùng hay gõ.
+    dienGiai: 'Khach A 4, Hoa tang 1',
+    entries: [
+      { rawName: 'Khach A', qty: 4, purpose: 'ban', discount: 0 },
+      { rawName: 'Hoa', qty: 1, purpose: 'tang', discount: 0 },
+    ],
+  };
+  const c = computeProductTotals(row);
+  assert.equal(c.tongBan, 80, 'hàng tặng không được tính doanh thu (4 × 20)');
+  assert.equal(c.tongLai, 30, 'vốn của hàng tặng vẫn bị trừ vào lãi');
+  assert.equal(c.tongTang, 10, 'tiền tặng hiện riêng ở Tổng tặng');
+});
+
+test('có entries: giảm giá lấy từ dòng bán, bỏ qua dòng tặng/chi', () => {
+  const row = {
+    ...newRow,
+    entries: [
+      { rawName: 'Mai', qty: 4, purpose: 'ban', discount: 20 },
+      { rawName: 'Hoa', qty: 1, purpose: 'tang', discount: 99 },
+      { rawName: 'Lan', qty: 1, purpose: 'chi', discount: 50 },
+    ],
+  };
+  // slBan 4, tặng 1: 4*20 - 20 = 60
+  assert.equal(computeProductTotals(row).tongBan, 60);
+});
+
+test('không có entries (dòng cũ): vẫn đọc chữ Diễn giải như trước', () => {
+  const c = computeProductTotals({ ...baseRow, dienGiai: 'Hoa tặng 1' });
+  assert.equal(c.tongBan, 80);
+  assert.equal(c.tongLai, 30);
+});
+
+test('SL chi KHÔNG tự suy ra từ entries — vẫn do cột SL chi quyết định', () => {
+  const row = {
+    ...baseRow,
+    entries: [
+      { rawName: 'Khach A', qty: 4, purpose: 'ban', discount: 0 },
+      { rawName: 'Lan', qty: 1, purpose: 'chi', discount: 0 },
+    ],
+  };
+  assert.equal(computeProductTotals(row).tongChi, 0);
+  assert.equal(computeProductTotals({ ...row, slChi: 1 }).tongChi, 10);
 });

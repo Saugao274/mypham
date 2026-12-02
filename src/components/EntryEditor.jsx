@@ -19,7 +19,7 @@ const emptyEntry = () => ({
  * Mục tiêu tốc độ: ca phổ biến nhất ("Phương mua 2") phải không nhiều thao tác
  * hơn cách gõ chữ tự do cũ — gõ tên → Enter → số lượng → xong.
  */
-export default function EntryEditor({ entries, slBan = 0, slChi = 0, onSave, onClose }) {
+export default function EntryEditor({ entries, slBan = 0, slTang = 0, slChi = 0, onSave, onClose }) {
   const toast = useToast();
   const [rows, setRows] = useState(() =>
     (Array.isArray(entries) && entries.length ? entries : [emptyEntry()]).map(e => ({ ...emptyEntry(), ...e }))
@@ -41,7 +41,7 @@ export default function EntryEditor({ entries, slBan = 0, slChi = 0, onSave, onC
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const rec = useMemo(() => reconcile(rows, { slBan, slChi }), [rows, slBan, slChi]);
+  const rec = useMemo(() => reconcile(rows, { slBan, slTang, slChi }), [rows, slBan, slTang, slChi]);
 
   function upd(i, patch) {
     setRows(prev => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -273,11 +273,11 @@ export default function EntryEditor({ entries, slBan = 0, slChi = 0, onSave, onC
 
         <div className={`px-4 py-2 text-sm border-t ${rec.ok ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-200'}`}>
           {rec.ok ? (
-            <>✓ Cân: bán {rec.soldQty}/{slBan} · chi {rec.internalQty}/{slChi}</>
+            <>✓ Cân: bán {rec.soldQty}/{slBan} · tặng {rec.giftQty}/{slTang} · chi {rec.internalQty}/{slChi}</>
           ) : (
             <>
               ⚠️ Lệch:{' '}
-              {rec.gaps.map(g => `${g.group === 'ban' ? 'bán' : 'chi'} ${g.actual}/${g.expected}`).join(' · ')}
+              {rec.gaps.map(g => `${g.group === 'ban' ? 'bán' : g.group === 'tang' ? 'tặng' : 'chi'} ${g.actual}/${g.expected}`).join(' · ')}
             </>
           )}
         </div>

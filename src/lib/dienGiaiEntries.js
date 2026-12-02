@@ -1,4 +1,4 @@
-import { STOCK_SOLD, STOCK_INTERNAL, DEFAULT_PURPOSE, PURPOSES } from './purposes.js';
+import { LEGACY_SOLD, STOCK_GIFT, STOCK_INTERNAL, DEFAULT_PURPOSE, PURPOSES } from './purposes.js';
 
 const PURPOSE_KEYS = PURPOSES.map(p => p.key);
 const MONGO_ID_RE = /^[a-f\d]{24}$/i;
@@ -67,15 +67,18 @@ export function inferPurposes(entries, { slBan, slChi }) {
   const soldNeed = Number(slBan) || 0;
   const internalNeed = Number(slChi) || 0;
 
-  const soldHave = sumQty(list, STOCK_SOLD);
+  const soldHave = sumQty(list, LEGACY_SOLD);
   const internalHave = sumQty(list, STOCK_INTERNAL);
 
   // Không bán gì → mọi thứ là chi nội bộ (giữ 'loi' vì hỏng vẫn là hỏng).
+  //
+  // Điều kiện khớp là TỔNG cả hai nhóm: dòng 'loi' vẫn nằm trong SL chi, nên
+  // đòi hỏi `internalHave === 0` sẽ loại trừ chính các dòng mà nhánh dưới muốn
+  // giữ lại — nhánh đó không bao giờ chạy được.
   if (
     soldNeed === 0 &&
     internalNeed > 0 &&
-    soldHave === internalNeed &&
-    internalHave === 0
+    soldHave + internalHave === internalNeed
   ) {
     return list.map(e => (e.purpose === 'loi' ? e : { ...e, purpose: 'chi' }));
   }
@@ -162,35 +165,43 @@ export function entriesToDienGiai(entries) {
 }
 
 /**
- * Đối soát: entries có cân với hai cột tồn kho không?
+ * Đối soát: entries có cân với ba cột tồn kho không?
  *
- * Đây là điểm khác biệt so với cảnh báo cũ: kiểm tra THEO NHÓM,
- * không chỉ so tổng — nên "Phương 2, chi 2" với slBan=3, slChi=1
- * bị bắt là lệch (bán thiếu 1, chi thừa 1) thay vì lọt vì 4 = 4.
+ * Ba nhóm độc lập: bán (SL bán), tặng (SL tặng), chi (SL chi = chi nội bộ + hỏng).
+ * Kiểm tra THEO NHÓM, không chỉ so tổng — nên "Phương 2, chi 2" với
+ * slBan=3, slChi=1 bị bắt là lệch (bán thiếu 1, chi thừa 1) thay vì lọt vì 4 = 4.
+ *
+ * `slTang` bỏ trống thì coi như 0 — dùng cho nơi gọi cũ chưa biết cột này.
  */
-export function reconcile(entries, { slBan, slChi }) {
+export function reconcile(entries, { slBan, slChi, slTang = 0 }) {
   const list = Array.isArray(entries) ? entries : [];
   let soldQty = 0;
+  let giftQty = 0;
   let internalQty = 0;
 
   for (const e of list) {
     const q = Number(e.qty) || 0;
-    if (STOCK_SOLD.includes(e.purpose)) soldQty += q;
+    if (STOCK_GIFT.includes(e.purpose)) giftQty += q;
     else if (STOCK_INTERNAL.includes(e.purpose)) internalQty += q;
+    else soldQty += q;
   }
 
   const expectedSold = Number(slBan) || 0;
+  const expectedGift = Number(slTang) || 0;
   const expectedInternal = Number(slChi) || 0;
 
   const gaps = [];
   if (soldQty !== expectedSold) {
     gaps.push({ group: 'ban', expected: expectedSold, actual: soldQty });
   }
+  if (giftQty !== expectedGift) {
+    gaps.push({ group: 'tang', expected: expectedGift, actual: giftQty });
+  }
   if (internalQty !== expectedInternal) {
     gaps.push({ group: 'chi', expected: expectedInternal, actual: internalQty });
   }
 
-  return { ok: gaps.length === 0, soldQty, internalQty, gaps };
+  return { ok: gaps.length === 0, soldQty, giftQty, internalQty, gaps };
 }
 
 /** Tổng hợp để hiển thị nhanh: tổng giảm giá của các entry bán. */

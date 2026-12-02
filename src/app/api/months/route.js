@@ -46,8 +46,8 @@ export async function POST(req) {
       giaBan: p.giaBan || 0,
       slCon: p.slCon || 0,    // vẫn còn nguyên vì chưa bán gì
       slBan: 0,
+      slTang: 0,
       slChi: 0,
-      giamCuoc: 0,
       date: p.date || '',
       baoDongMonths: p.baoDongMonths ?? 6,
       dienGiai: '',

@@ -104,7 +104,7 @@ test('reconcile BẮT được lệch nhóm dù tổng trùng — ca mà cảnh 
   assert.deepEqual(r.gaps.find(g => g.group === 'chi'), { group: 'chi', expected: 1, actual: 2 });
 });
 
-test('reconcile tính tặng vào nhóm bán (SL bán), chi+lỗi vào nhóm chi', () => {
+test('reconcile tách ba nhóm: bán / tặng / chi', () => {
   const r = reconcile(
     [
       { qty: 2, purpose: 'ban' },
@@ -112,11 +112,31 @@ test('reconcile tính tặng vào nhóm bán (SL bán), chi+lỗi vào nhóm chi
       { qty: 1, purpose: 'chi' },
       { qty: 1, purpose: 'loi' },
     ],
-    { slBan: 3, slChi: 2 }
+    { slBan: 2, slTang: 1, slChi: 2 }
   );
   assert.equal(r.ok, true);
-  assert.equal(r.soldQty, 3);
+  assert.equal(r.soldQty, 2);
+  assert.equal(r.giftQty, 1);
   assert.equal(r.internalQty, 2);
+});
+
+test('reconcile bắt lệch khi tặng bị ghi lẫn vào SL bán', () => {
+  // Người dùng gõ bán 3 (đã gồm 1 tặng) nhưng trong bảng ghi rõ bán 2 + tặng 1.
+  const r = reconcile(
+    [
+      { qty: 2, purpose: 'ban' },
+      { qty: 1, purpose: 'tang' },
+    ],
+    { slBan: 3, slTang: 0, slChi: 0 }
+  );
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.gaps.find(g => g.group === 'ban'), { group: 'ban', expected: 3, actual: 2 });
+  assert.deepEqual(r.gaps.find(g => g.group === 'tang'), { group: 'tang', expected: 0, actual: 1 });
+});
+
+test('reconcile không đòi hỏi SL tặng khi nơi gọi cũ bỏ trống', () => {
+  const r = reconcile([{ qty: 2, purpose: 'ban' }], { slBan: 2, slChi: 0 });
+  assert.equal(r.ok, true);
 });
 
 // ---------- Validate entries ----------
