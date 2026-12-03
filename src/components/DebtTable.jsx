@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { stripLeadingZeros, isZeroNumberText } from '@/lib/numberInput';
 
 const round2 = n => Math.round(n * 100) / 100;
 const fmt = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '';
@@ -205,10 +206,16 @@ function NumCell({ value, onChange }) {
         value={text}
         onFocus={e => {
           isFocused.current = true;
+          // Ô đang là 0 thì xoá trắng, tránh gõ "20" thành "020" khi trình duyệt
+          // không bôi đen nội dung lúc focus.
+          if (isZeroNumberText(text)) {
+            setText('');
+            return;
+          }
           e.target.select();
         }}
         onChange={e => {
-          const val = e.target.value;
+          const val = stripLeadingZeros(e.target.value);
           setText(val);
           onChange(val === '' ? 0 : Number(val));
         }}

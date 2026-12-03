@@ -5,6 +5,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import EntryEditor from '@/components/EntryEditor';
 import { entriesToDienGiai, dienGiaiToEntries, reconcile } from '@/lib/dienGiaiEntries';
+import { stripLeadingZeros, isZeroNumberText } from '@/lib/numberInput';
 
 /**
  * Nhãn cho nút mở bảng nhập khách trong ô Diễn giải.
@@ -829,10 +830,16 @@ function NumberCell({ value, onChange, placeholder, hint = null }) {
         value={text}
         onFocus={e => {
           focusedRef.current = true;
+          // Safari/iOS không bôi đen input[type=number] → gõ thêm sẽ thành "020".
+          // Ô chỉ có 0 thì xoá trắng để số mới thay thế, không nối vào số 0 cũ.
+          if (isZeroNumberText(text)) {
+            setText('');
+            return;
+          }
           e.target.select();
         }}
         onChange={e => {
-          const raw = e.target.value;
+          const raw = stripLeadingZeros(e.target.value);
           if (raw === '') {
             setText('');
             onChange(0);
